@@ -43,23 +43,26 @@ describes the pre-amendment surface is a defect, not history.
 |-----|-------|--------|---------|
 | [0001](0001-one-shared-contract-owned-and-published.md) | One shared contract, owned by OpenPhase Labs, LLC and published under MPL-2.0 | Accepted | - |
 | [0002](0002-freeze-wire-protocol.md) | Freeze the go-plugin gRPC wire protocol as TSIGMA Plugin Protocol v1 (spec is authority, not the library) | Accepted | - |
-| [0003](0003-per-subsystem-contract-set.md) | Per-subsystem contract set, not one monolithic contract | Accepted | - |
+| [0003](0003-per-subsystem-contract-set.md) | Per-subsystem contract set, not one monolithic contract | Accepted | 2026-11-13 |
 | [0004](0004-per-subsystem-versioning.md) | Per-subsystem version negotiation, not a single global app-protocol version | Accepted | - |
-| [0005](0005-multi-contract-binaries-stay-separate.md) | Multi-contract binaries allowed; contracts stay separate; host orchestrates (no merged black box) | Accepted | - |
-| [0006](0006-broker-consume-side-data-plane.md) | Broker consume-side data-plane: no DB credentials/schema to plugins; host serves tenant-scoped | Accepted | 2026-08-31 |
-| [0007](0007-trust-tiers.md) | Trust tiers: untrusted-vendor-OK vs privileged (auth/storage) | Accepted | 2026-08-31 |
-| [0008](0008-wire-types-arrow-protobuf.md) | Wire types: Arrow IPC for bulk/tabular, protobuf for structured/small; no language-native serialization | Accepted | - |
-| [0009](0009-never-send-max.md) | never-send-max: batch/stream, never raise the gRPC cap | Accepted | - |
-| [0010](0010-integrity-spine-ownership.md) | Integrity-spine ownership: host attaches signal_id/device_id/validation_metadata; transport/transform plugins are pure | Accepted | - |
-| [0011](0011-validation-is-core.md) | Validation is core, never a wire plugin | Accepted | - |
-| [0012](0012-time-semantics-declared-at-describe.md) | Time semantics declared at decoder Describe + carried as an Arrow schema-metadata key | Accepted | - |
-| [0013](0013-decoder-output-arrow-streamed.md) | Decoder output is Arrow record batches, streamed (not protobuf-repeated) | Accepted | - |
-| [0014](0014-method-raw-bytes-only.md) | Ingestion method is raw-bytes-only (no decoded-events-in path) | Accepted | - |
-| [0015](0015-broker-queries-parameterized.md) | Broker queries are parameterized; raw SQL never crosses to a plugin | Accepted | 2026-08-31 |
+| [0005](0005-multi-contract-binaries-stay-separate.md) | Multi-contract binaries allowed; contracts stay separate; host orchestrates (no merged black box) | Superseded by [0020](0020-poller-and-decoder-are-one-component.md) | - |
+| [0006](0006-broker-consume-side-data-plane.md) | Broker consume-side data-plane: no DB credentials/schema to plugins; host serves tenant-scoped | Accepted | 2026-08-31, 2026-11-13 |
+| [0007](0007-trust-tiers.md) | Trust tiers: untrusted-vendor-OK vs privileged (auth/storage) | Accepted | 2026-08-31, 2026-11-13 |
+| [0008](0008-wire-types-arrow-protobuf.md) | Wire types: Arrow IPC for bulk/tabular, protobuf for structured/small; no language-native serialization | Accepted | 2026-11-13 |
+| [0009](0009-never-send-max.md) | never-send-max: batch/stream, never raise the gRPC cap | Accepted | 2026-11-13 |
+| [0010](0010-integrity-spine-ownership.md) | Integrity-spine ownership: host attaches signal_id/device_id/validation_metadata; transport/transform plugins are pure | Accepted | 2026-11-13 |
+| [0011](0011-validation-is-core.md) | Validation is core, never a wire plugin | Accepted | 2026-11-13 |
+| [0012](0012-time-semantics-declared-at-describe.md) | Time semantics declared at decoder Describe + carried as an Arrow schema-metadata key | Superseded by [0021](0021-method-publishes-to-the-sink-it-is-given.md) | - |
+| [0013](0013-decoder-output-arrow-streamed.md) | Decoder output is Arrow record batches, streamed (not protobuf-repeated) | Superseded by [0021](0021-method-publishes-to-the-sink-it-is-given.md) | - |
+| [0014](0014-method-raw-bytes-only.md) | Ingestion method is raw-bytes-only (no decoded-events-in path) | Superseded by [0020](0020-poller-and-decoder-are-one-component.md) | - |
+| [0015](0015-broker-queries-parameterized.md) | Broker queries are parameterized; raw SQL never crosses to a plugin | Accepted | 2026-08-31, 2026-11-13 |
 | [0016](0016-privileged-tier-enforcement.md) | Privileged-tier enforcement mechanism | Open | - |
 | [0017](0017-auth-login-flow-transport.md) | Auth login-flow transport over the gRPC wire (HTTP-over-gRPC) | Proposed (leaning shape a) | - |
 | [0018](0018-report-view-model-richness.md) | Report view-model richness (minimal vs structured) | Accepted (provisional minimal) | - |
 | [0019](0019-buf-as-verification-toolchain.md) | `buf` is the contract's verification toolchain; codegen stays with the consumer | Accepted | - |
+| [0020](0020-poller-and-decoder-are-one-component.md) | A method collects and decodes as one component; there is no decoder subsystem | Accepted | - |
+| [0021](0021-method-publishes-to-the-sink-it-is-given.md) | A method publishes decoded events, in UTC, to the sink the host names | Accepted | - |
+| [0022](0022-host-holds-the-high-water-mark.md) | The host holds each endpoint's high-water mark; the method returns it | Accepted | - |
 
 ## Self-containment
 

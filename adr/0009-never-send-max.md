@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-06-27
+- Amended: 2026-11-13 - decode and persist leave the plugin connection ([0020](0020-poller-and-decoder-are-one-component.md), [0021](0021-method-publishes-to-the-sink-it-is-given.md))
 
 ## Context
 
@@ -27,13 +28,15 @@ Streaming bounds memory on both sides and removes the cap as a failure mode. A
 decoder running on an uploaded file cannot fit it in one message, and raising the
 limit just defers the break to the next larger file.
 
+## Amendment (2026-11-13): event payloads leave the plugin connection
+
+The rule stands. A method now decodes and publishes to its sink
+([0020](0020-poller-and-decoder-are-one-component.md), [0021](0021-method-publishes-to-the-sink-it-is-given.md)), so no file bytes and no events cross the plugin
+connection for ingestion. What remains on it is structured protobuf.
+
 ## Consequences
 
-- `Decode` is bidirectional-streaming; `CanDecode` takes a bounded head.
-- `EventSinkService.DecodeAndPersist` client-streams bytes.
+- `MethodService.Poll` server-streams one result per endpoint, so its response
+  never grows with the endpoint list.
 - Report `Generate` server-streams Arrow batches.
-- `ConfigService.ListDevicesForMethod` server-streams one `DevicePair` per
-  message, so listing a large fleet never approaches the cap.
-- Related: [0008](0008-wire-types-arrow-protobuf.md),
-  [0013](0013-decoder-output-arrow-streamed.md),
-  [0014](0014-method-raw-bytes-only.md).
+- Related: [0008](0008-wire-types-arrow-protobuf.md), [0021](0021-method-publishes-to-the-sink-it-is-given.md).

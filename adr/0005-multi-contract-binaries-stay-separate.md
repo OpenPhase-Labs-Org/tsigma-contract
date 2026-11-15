@@ -1,6 +1,6 @@
 # 0005. Multi-contract binaries allowed; contracts stay separate; host orchestrates
 
-- Status: Accepted
+- Status: Superseded by [0020](0020-poller-and-decoder-are-one-component.md)
 - Date: 2026-06-27
 
 ## Context

@@ -27,7 +27,7 @@ organisation's build. The ecosystem does not fragment when someone forks.
 |-------|---------|---------|
 | Plugin wire protocol (frozen) | [`PROTOCOL.md`](PROTOCOL.md) | handshake, health, lifecycle, bidirectional broker - pinned to TSIGMA's own version, not "whatever go-plugin ships" |
 | Wire-type conventions | [`TYPES.md`](TYPES.md) | Apache Arrow IPC for bulk/tabular; protobuf for structured/small; no language-native serialization on the wire |
-| Per-subsystem service contracts | [`proto/`](proto/) | one `.proto` package per **wire** plugin subsystem: decoder, method, report, auth, notify, storage (six). Validation is core to the host - see below. |
+| Per-subsystem service contracts | [`proto/`](proto/) | one `.proto` package per **wire** plugin subsystem: method, report, auth, notify, storage (five). Validation is core to the host - see below. |
 | Version pins | [`VERSION`](VERSION) | contract SemVer + the pinned integer plugin-protocol version |
 
 **Validation is core, not a wire subsystem.** The poison-aware validation/integrity
@@ -96,8 +96,8 @@ RPCs themselves.
 ## Status
 
 **DRAFT.** The governance, the frozen base protocol, the wire-type conventions,
-all **six wire subsystem contracts** (`decoder`, `method`, `report`, `notify`,
-`auth`, `storage`), and the **19 contract ADRs** ([`adr/`](adr/)) are authored,
+all **five wire subsystem contracts** (`method`, `report`, `notify`, `auth`,
+`storage`), and the **22 contract ADRs** ([`adr/`](adr/)) are authored,
 and the `.proto` set builds and lints clean (ADR-0019).
 
 It stays draft until a TSIGMA host implements it. A contract is proven by a host
@@ -108,7 +108,8 @@ change is still legitimate. The checks above exist to make breakage
 
 Open items are flagged in-file: the privileged-tier enforcement mechanism
 (ADR-0016), the auth login-flow transport's final shape (ADR-0017, leaning shape
-a), and release mechanics - publishing, tagging, CI (ADR-0019).
+a), release mechanics - publishing, tagging, CI (ADR-0019), and the open
+`[DESIGN-CHECK]`s in `method.proto` (ADR-0021).
 
 ## License
 

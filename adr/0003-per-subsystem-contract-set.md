@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-06-27
+- Amended: 2026-11-13 - the decoder subsystem is removed; five wire subsystems ([0020](0020-poller-and-decoder-are-one-component.md))
 
 ## Context
 
@@ -25,11 +26,16 @@ contract is self-contained and independent.
 - Trust posture differs per subsystem (see [0007](0007-trust-tiers.md)) - a
   monolith would blur that boundary.
 
+## Amendment (2026-11-13): five subsystems
+
+A method now decodes what it collects ([0020](0020-poller-and-decoder-are-one-component.md)), so `decoder` is no longer a
+subsystem. The wire subsystems are `method`, `report`, `notify`, `auth` and
+`storage` (five).
+
 ## Consequences
 
 - Layout is `proto/tsigma/<subsystem>/v1/`.
-- A single binary may still serve several contracts as a plugin set, with the
-  contracts kept separate (see [0005](0005-multi-contract-binaries-stay-separate.md)).
+- A single binary may still serve several contracts as a plugin set.
 - Related: [0004](0004-per-subsystem-versioning.md),
-  [0005](0005-multi-contract-binaries-stay-separate.md),
-  [0007](0007-trust-tiers.md), [0011](0011-validation-is-core.md).
+  [0007](0007-trust-tiers.md), [0011](0011-validation-is-core.md),
+  [0020](0020-poller-and-decoder-are-one-component.md).

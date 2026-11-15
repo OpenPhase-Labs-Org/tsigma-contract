@@ -5,7 +5,7 @@
 //
 // Trust posture: PRIVILEGED - first-party or DOT-sanctioned ONLY. Auth is a
 // trust ROOT: the provider ASSERTS IDENTITY (it decides who a request is). The
-// broker-mediation that contains an untrusted decoder/method/report (crash
+// broker-mediation that contains an untrusted method/report (crash
 // isolation + no credentials + tenant-scoped data) CANNOT contain a trust root,
 // because a malicious auth provider would simply assert "this caller is admin."
 // Therefore a binary must not be allowed to register as `auth` unless it clears

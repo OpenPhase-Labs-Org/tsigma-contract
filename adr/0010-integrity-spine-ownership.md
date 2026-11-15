@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-06-27
+- Amended: 2026-11-13 - the spine runs where the host consumes events ([0021](0021-method-publishes-to-the-sink-it-is-given.md))
 
 ## Context
 
@@ -31,14 +32,20 @@ persist.
   identity/integrity host-side keeps those judgments in the layer a plugin cannot
   reach.
 
+## Amendment (2026-11-13): the spine runs on consume
+
+The host still owns the spine and still attaches `signal_id`, `device_id` and
+`validation_metadata`; a method still never supplies them. What moves is where it
+runs. A method now decodes and publishes ([0020](0020-poller-and-decoder-are-one-component.md), [0021](0021-method-publishes-to-the-sink-it-is-given.md)), so the spine
+runs where the host consumes those events: consume, validate, flag, persist. The
+device identity in a published subject is the method's claim; the host resolves
+identity itself.
+
 ## Consequences
 
-- A decoder emits only `event_time` / `event_code` / `event_param` (plus optional
-  provenance); the host attaches the rest.
-- The method is raw-bytes-only ([0014](0014-method-raw-bytes-only.md)).
+- A method publishes `event_time` / `event_code` / `event_param` (plus
+  provenance); the host attaches the rest on consume.
 - Validation itself is core ([0011](0011-validation-is-core.md)).
-- The guardrail holds even inside a multi-contract binary
-  ([0005](0005-multi-contract-binaries-stay-separate.md)).
-- Related: [0005](0005-multi-contract-binaries-stay-separate.md),
-  [0011](0011-validation-is-core.md), [0014](0014-method-raw-bytes-only.md),
-  [0015](0015-broker-queries-parameterized.md).
+- A subscriber other than the host receives events before the spine has run.
+- Related: [0011](0011-validation-is-core.md),
+  [0015](0015-broker-queries-parameterized.md), [0020](0020-poller-and-decoder-are-one-component.md), [0021](0021-method-publishes-to-the-sink-it-is-given.md).

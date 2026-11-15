@@ -53,8 +53,8 @@
 //   protobuf.
 //
 // CONSUME-SIDE BROKER: none. A storage backend is a pure sink/source addressed
-// by key; it does not dial back to host broker services. (Contrast the decoder,
-// which also uses none, vs pollers/reports, which do.) The host orchestrates
+// by key; it does not dial back to host broker services. (Neither does a
+// method; auth does.) The host orchestrates
 // what gets written and read; the backend only moves bytes for the key it is
 // given. The privileged gate - not broker mediation - is what governs trust
 // here, which is exactly why storage is a trust root rather than a contained
@@ -184,8 +184,7 @@ message GetRequest {
   string key = 1;
 }
 
-// GetResponse is one bounded slice of the object body, in order. The decoder's
-// DecodeRequest is the precedent for opaque byte chunking on this contract. A
+// GetResponse is one bounded slice of the object body, in order. A
 // missing key is signaled by the RPC failing with NOT_FOUND, not by an empty
 // stream.
 message GetResponse {

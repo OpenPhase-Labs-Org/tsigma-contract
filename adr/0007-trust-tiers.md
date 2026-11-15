@@ -5,6 +5,8 @@
 - Amended: 2026-08-31 - a report is contained by the host API under a
   per-invocation credential, not by broker data
   ([0006](0006-broker-consume-side-data-plane.md))
+- Amended: 2026-11-13 - a method is contained by what the host hands it, not by
+  broker services ([0020](0020-poller-and-decoder-are-one-component.md))
 
 ## Context
 
@@ -43,6 +45,17 @@ The boundary is uniform; the trust posture is not.
 - Auth forges identity and storage exfiltrates or corrupts the record. Neither is
   recoverable, and neither can be contained by mediation, so both must be vetted.
 
+## Amendment (2026-11-13): how a method is contained
+
+The posture stands. A method now decodes and publishes to the sink the host
+names ([0020](0020-poller-and-decoder-are-one-component.md),
+[0021](0021-method-publishes-to-the-sink-it-is-given.md)), and calls back into no
+broker service. It is contained by crash isolation, no DB credentials, and
+reaching only what the request hands it: its endpoints, its sink, its
+high-water marks. Publishing to a stream rather than to a host gRPC call changes
+nothing in trust terms - the host still validates before anything reaches the
+database.
+
 ## Consequences
 
 - No certification apparatus is needed for the untrusted tier; provenance plus
@@ -51,4 +64,5 @@ The boundary is uniform; the trust posture is not.
 - The privileged tier needs a host-side registration gate **by mechanism, not by
   "should"** - the mechanism is open ([0016](0016-privileged-tier-enforcement.md)).
 - Related: [0006](0006-broker-consume-side-data-plane.md),
-  [0016](0016-privileged-tier-enforcement.md).
+  [0016](0016-privileged-tier-enforcement.md),
+  [0020](0020-poller-and-decoder-are-one-component.md).

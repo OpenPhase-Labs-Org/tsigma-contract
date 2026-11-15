@@ -1,6 +1,6 @@
 # 0013. Decoder output is Arrow record batches, streamed (not protobuf-repeated)
 
-- Status: Accepted
+- Status: Superseded by [0021](0021-method-publishes-to-the-sink-it-is-given.md)
 - Date: 2026-06-27
 
 ## Context

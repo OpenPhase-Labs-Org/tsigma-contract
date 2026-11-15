@@ -11,8 +11,8 @@ builds its own shape from that.
 
 | Payload kind | Wire form | Examples |
 |--------------|-----------|----------|
-| **Bulk / tabular** | **Apache Arrow record batches**, server-streamed (each with a declared Arrow schema) | decoded event batches, dataset rows, report row sets |
-| **Structured / small** | **protobuf** message | config, control, describe/health, file metadata, report **view-models** |
+| **Bulk / tabular** | **Apache Arrow record batches**, server-streamed (each with a declared Arrow schema) | dataset rows, report row sets |
+| **Structured / small** | **protobuf** message | config, control, describe/health, endpoints and high-water marks, report **view-models** |
 
 Bulk payloads are **streamed as a sequence of Arrow record batches**, never a
 single blob - so no message approaches the gRPC cap and neither side buffers a
@@ -24,53 +24,22 @@ boundary a host may materialize a batch into a dataframe, a slice of structs, or
 anything else - that mapping is the host's private business and never appears on
 the wire.
 
-## Canonical Arrow schemas
+## Ingested events
 
-### Time semantics (pinned)
+Ingested events do not cross the plugin connection. A method publishes them to
+the sink its request names (ADR-0021), as `openphase.v1` batches with event
+times already converted to UTC using the endpoint's `source_timezone`. There is
+therefore no Arrow event schema and no time-semantics key in this contract.
 
-A decoder's timestamps are anchored one of two ways, and **which one is a static
-property of the vendor format**, not a per-event or per-batch choice:
-
-- **`utc`** - absolute UTC (epoch-based or already-UTC formats, e.g. SEPAC,
-  OpenPhase, Peek epoch).
-- **`naive_local`** - a controller-LOCAL wall-clock instant with no zone. The
-  decoder emits it as-is; the **host** resolves the signal's zone (geo-derived
-  from lat/long by default, admin override, deployment default) and converts to
-  UTC at ingest. The decoder never converts - it does not know the signal's zone.
-
-This is declared **once, at `Describe`** (`DescribeResponse.time_semantics`), so a
-vendor cannot forget a per-batch flag. It is **carried on the wire** as the Arrow
-schema-metadata key **`tsigma.time_semantics`** = `"utc"` | `"naive_local"` on
-every emitted event batch. A batch whose key is missing or `unspecified` is a
-contract violation (the host flags it; it never silently assumes UTC).
-
-### `DecodedEvent` (controller event)
-
-| Field | Arrow type | Notes |
-|-------|-----------|-------|
-| `event_time` | `timestamp[us]` | Interpreted per the batch's `tsigma.time_semantics` schema-metadata key (above). For `naive_local` the wall-clock fields are taken with no zone; for `utc` it is absolute UTC. |
-| `event_code` | `int32` | 0-255 in practice (Indiana Hi-Res), int32 on the wire |
-| `event_param` | `int32` | 0-255 in practice, int32 on the wire |
-
-### `SensorDetection` (roadside sensor)
-
-`timestamp[us]` (UTC) + `vendor_tag` (utf8) + `event_type` (int32:
-SPEED/CLASSIFICATION/QUEUE/OCCUPANCY) + nullable `mph`/`kph`/`length_feet`/
-`vehicle_class`/`lane_number`/`direction_id` (int32) + nullable `occupancy_pct`/
-`queue_length_feet` (float64). A null is **absent**, not zero: a sensor that did
-not report occupancy is distinct from one that reported 0%, and collapsing the
-two would fabricate a reading.
-
-## Canonical persisted event (host-side, for reference only)
-
-A decoder emits only `event_time / event_code / event_param`. The **host**
-attaches identity and integrity metadata before persisting; this row is **not** a
-plugin output, shown here so the contract's event shape is unambiguous:
+A method publishes only `event_time / event_code / event_param` per event, plus
+provenance. The **host** attaches identity and integrity metadata when it
+consumes them; this row is **not** a plugin output, shown here so the event shape
+is unambiguous:
 
 `controller_event_log( signal_id, event_time TIMESTAMPTZ, event_code, event_param,
 device_id, validation_metadata JSONB )`. `signal_id` / `device_id` /
-`validation_metadata` are host-resolved (signal lookup, decoder resolution,
-validate-and-flag), never supplied by the decoder plugin.
+`validation_metadata` are host-resolved on consume (signal lookup,
+validate-and-flag), never supplied by the method (ADR-0010).
 
 ## Report view-models
 
@@ -88,18 +57,14 @@ flatten away.
 | Contract form | What it means |
 |---------------|---------------|
 | `google.protobuf.Timestamp`, message presence | Unset = **absent**, distinct from the zero instant. |
-| Arrow `timestamp[us]` | Absolute UTC, except on a decoded event batch, where the `tsigma.time_semantics` key decides (see Time semantics above). |
+| Arrow `timestamp[us]` | Absolute UTC. |
 | Arrow nullable `int32` / `float64` | Null = **not reported**, distinct from `0`. |
 | protobuf scalar | No presence. A zero value and an unset field are indistinguishable - do not use a bare scalar where "absent" must be expressible. |
 | Arrow record batch | An ordered row set with a declared schema; the batch boundary is a transport artifact and carries no meaning. |
 
 ## Resolved
 
-- **Arrow vs protobuf-repeated for decoder output -> Arrow, streamed.** Once Decode
-  is bidirectional-streaming (it must be, to run on files larger than the gRPC cap),
-  Arrow record batches are unambiguously right; the "bounded per-file list" argument
-  was only attractive under the dropped unary framing.
-- **Naive-vs-UTC encoding -> pinned.** Declared at `Describe`
-  (`time_semantics`, decoder-level static) and carried as the Arrow schema-metadata
-  key `tsigma.time_semantics` (see Time semantics above). No per-row/per-batch
-  footgun.
+- **Decoder output form, and naive-vs-UTC encoding -> no longer on this wire.**
+  Both were settled for a decoder that returned Arrow batches to the host
+  (ADR-0012, ADR-0013). A method now publishes UTC `openphase.v1` batches to its
+  sink (ADR-0021), and both records are superseded.
