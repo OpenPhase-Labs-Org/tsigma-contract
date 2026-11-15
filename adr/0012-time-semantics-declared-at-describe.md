@@ -1,6 +1,6 @@
 # 0012. Time semantics declared at decoder Describe + carried as an Arrow schema-metadata key
 
-- Status: Accepted
+- Status: Superseded by [0021](0021-method-publishes-to-the-sink-it-is-given.md)
 - Date: 2026-06-27
 
 ## Context

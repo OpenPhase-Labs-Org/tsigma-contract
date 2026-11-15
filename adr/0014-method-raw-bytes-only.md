@@ -1,6 +1,6 @@
 # 0014. Ingestion method is raw-bytes-only (no decoded-events-in path)
 
-- Status: Accepted
+- Status: Superseded by [0020](0020-poller-and-decoder-are-one-component.md)
 - Date: 2026-06-27
 
 ## Context

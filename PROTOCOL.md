@@ -74,11 +74,11 @@ The single host<->plugin connection carries a **`GRPCBroker`** that can broker
 **additional gRPC connections in both directions**. This is the mechanism for the
 **consume-side** of every subsystem contract:
 
-- **Implement-side:** the host calls the plugin (e.g. `Decoder.Decode`,
-  `Method.Poll`).
+- **Implement-side:** the host calls the plugin (e.g. `Method.Poll`,
+  `Report.Generate`).
 - **Consume-side:** the plugin dials **back** to **host-served** broker services
-  (e.g. `CheckpointService.LoadCheckpoint`, `EventSinkService.DecodeAndPersist`) over
-  the same connection.
+  (e.g. the auth provider's session and audit callbacks) over the same
+  connection.
 
 **The plugin never receives database credentials or schema.** It asks a host
 broker service for what it needs; the host answers **from its own session, under
@@ -87,8 +87,8 @@ what contains an untrusted plugin: it can compute, but it can only reach data th
 host hands it, tenant-scoped.
 
 Broker service definitions live **per subsystem**, defined only where a subsystem
-needs them. Pure transforms (e.g. most decoders: bytes -> events) use no broker
-services at all; a method is the typical consumer.
+needs them. A method uses none: it receives its endpoints, sink and high-water
+marks in the request and returns its new marks in the result (ADR-0022).
 
 A **report** does not use broker query services. It reads through the host's own
 API under a short-lived credential the host supplies for one invocation, so the
@@ -106,11 +106,11 @@ multi-vendor ecosystem must not gate every vendor's plugins on one global number
   envelope only (handshake / health / controller / broker), not any subsystem's
   payload.
 - **Per-subsystem contract version.** Each subsystem `.proto` is independently
-  versioned (`tsigma.decoder.v1`, `tsigma.report.v1`, ...). A plugin declares **at
+  versioned (`tsigma.method.v1`, `tsigma.report.v1`, ...). A plugin declares **at
   registration** which subsystem contracts and versions it implements (via the
   plugin-set registration metadata / `Describe`); the host accepts each subsystem
   at a version it supports and rejects only the mismatched ones. A breaking
-  `decoder/v2` therefore does **not** invalidate anyone's `report` plugins.
+  `method/v2` therefore does **not** invalidate anyone's `report` plugins.
 
 Within a subsystem major, message evolution is additive (proto rules: add fields,
 never renumber or repurpose a tag), so a newer host loads an older plugin and vice
@@ -122,12 +122,11 @@ versa within that subsystem's major.
 that carries file bytes or returns rows **streams** instead: bounded chunks /
 record batches, sized well under the cap.
 
-- File-bearing inputs (e.g. an uploaded controller log) are **client-streamed** as
-  bounded byte chunks.
-- Row-returning / event-returning outputs are **server-streamed** as Apache Arrow
-  record batches (see `TYPES.md`).
-- Stateful payloads (a decoder needs the header before the body) are handled by the
-  plugin stream-parsing its input; the host does not pre-chunk semantically.
+- File-bearing inputs are **client-streamed** as bounded byte chunks.
+- Row-returning outputs are **server-streamed** as Apache Arrow record batches
+  (see `TYPES.md`).
+- Ingested events do not cross the plugin connection at all: a method publishes
+  them to its sink (ADR-0021).
 
 This keeps both sides from buffering a whole file/result in memory and removes the
 cap as a deployment-breaking ceiling. Each subsystem `.proto` that moves bulk data
@@ -138,9 +137,10 @@ uses streaming RPCs accordingly.
 The boundary (this protocol) is identical for every subsystem. The **trust
 posture** is not (each `.proto` preamble in `proto/` states its own):
 
-- **Untrusted-vendor-OK:** decoder, method (poller/listener), report,
+- **Untrusted-vendor-OK:** method (poller/listener, with its decoder), report,
   notification. Contained by host-mediated data access (crash-isolated process +
-  no DB credentials): a method reaches only tenant-scoped broker services, and a
+  no DB credentials): a method reaches only what its request hands it - its
+  endpoints, its sink, its high-water marks - and a
   report reads only through the host API under the short-lived per-invocation
   credential described in section 4. An arbitrary vendor binary is therefore safe
   to load.

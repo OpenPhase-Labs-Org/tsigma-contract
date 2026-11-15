@@ -4,6 +4,7 @@
 - Date: 2026-06-27
 - Amended: 2026-08-31 - report reads move to the host API under a per-invocation
   credential; the broker keeps method-side writes
+- Amended: 2026-11-13 - method-side broker services are withdrawn ([0020](0020-poller-and-decoder-are-one-component.md), [0022](0022-host-holds-the-high-water-mark.md))
 
 ## Context
 
@@ -60,13 +61,24 @@ A plugin therefore reaches strictly less than before, not more: it is bounded by
 the operator's policy for the user on whose behalf it runs, for as long as that
 one invocation lasts.
 
+## Amendment (2026-11-13): the method needs no broker services
+
+The decision stands: a plugin still receives no DB credentials and no schema.
+What changes is that a method no longer calls back at all. It decodes and
+publishes to the sink the host names ([0020](0020-poller-and-decoder-are-one-component.md),
+[0021](0021-method-publishes-to-the-sink-it-is-given.md)), and its high-water mark travels in the request and the result
+([0022](0022-host-holds-the-high-water-mark.md)). Checkpoint load/save, error recording, persist, decoder resolution
+and device listing are withdrawn from `tsigma/method/v1`.
+
+The sink's connection credentials are handed to the method in the request.
+They reach the stream, not the database.
+
 ## Consequences
 
-- A report defines no consume-side broker services. Method defines checkpoint,
-  persist, decoder resolution and device listing; auth defines session,
-  provisioning and audit callbacks; pure transforms (most decoders) define none.
+- A report defines no consume-side broker services, and neither does a method.
+  Auth defines session, provisioning and audit callbacks.
 - The broker is `go-plugin`-native ([0002](0002-freeze-wire-protocol.md)).
 - This is the containment that makes the untrusted tier safe
   ([0007](0007-trust-tiers.md)).
 - Related: [0002](0002-freeze-wire-protocol.md), [0007](0007-trust-tiers.md),
-  [0015](0015-broker-queries-parameterized.md).
+  [0015](0015-broker-queries-parameterized.md), [0022](0022-host-holds-the-high-water-mark.md).

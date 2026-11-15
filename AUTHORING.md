@@ -49,19 +49,13 @@ Implement the RPCs in your subsystem's `.proto`. Every subsystem has a
 `Describe` that the host calls once at registration; what it returns is how the
 host knows what you can do.
 
-**Decoder** - `proto/tsigma/decoder/v1/decoder.proto`
-- `Describe` - your name, the file extensions you claim, your `output_kind`, and
-  your `time_semantics` (see section 4).
-- `CanDecode` - given a bounded head of a file, say whether it is yours.
-- `Decode` - bidirectional stream. The host sends byte chunks; you send Arrow
-  record batches, optionally one `FileMetadata`, and exactly one terminal
-  `DecodeStatus`. A stream that ends without a status is a FAILURE.
-
-**Method** (poller / listener) - `proto/tsigma/method/v1/method.proto`
+**Method** (poller / listener, and its decoder) - `proto/tsigma/method/v1/method.proto`
 - `Describe`, `HealthCheck`, then `Poll` for a scheduled fetch or `Listen` for a
   long-lived receiver, per your `execution_mode`.
-- You do not decode or persist. You fetch bytes and hand them to the host via
-  `EventSinkService.DecodeAndPersist`; the host decodes, validates and stores.
+- You collect **and** decode one controller format. Each request hands you
+  your endpoints (with decrypted config, `source_timezone` and last high-water
+  mark) and a `Sink`. You publish decoded events to the sink and return each
+  endpoint's new high-water mark.
 
 **Report** - `proto/tsigma/report/v1/report.proto`
 - `Describe` and `Generate`. `Generate` streams exactly one `ViewModel` first,
@@ -73,21 +67,21 @@ host knows what you can do.
 
 ## 4. Payload rules that are easy to get wrong
 
-- **Arrow field names and types are fixed.** See `TYPES.md`. A decoder emits
-  `event_time` / `event_code` / `event_param`, not names of your choosing.
-- **Every event batch carries `tsigma.time_semantics`** in its Arrow *schema
-  metadata*, valued `utc` or `naive_local`. It is not a column and not a
-  per-event flag. A batch without it is a contract violation and the host flags
-  it - it will never guess, because guessing moves every timestamp in the batch
-  by a whole timezone offset.
-- **`naive_local` means you do not convert.** Emit the controller's wall-clock
-  reading as-is. The host knows the signal's zone; you do not.
-- **Stream, never accumulate.** Send a sequence of bounded Arrow batches. Do not
-  build one large message - see the message-size invariant in `PROTOCOL.md`.
-- **Send your terminal status.** `SUCCESS`, `PARTIAL` or `FAILURE`. If you
-  decoded some rows and dropped others, that is `PARTIAL`, and you send the rows
-  you did decode along with it. The host persists them and flags the remainder
-  for review; it does not discard data you handed it.
+- **Publish UTC.** Convert every event time with the endpoint's
+  `source_timezone` before publishing. The host resolved that zone; do not
+  guess one, and do not publish controller-local time.
+- **Publish where you are told.** Decoded events go to the request's `Sink`,
+  never back up the `Poll` or `Listen` stream. If the sink is a kind your build
+  does not know, fail the request rather than sending the events elsewhere.
+- **Never drop what you cannot decode.** Bytes that will not decode are
+  published as received to the sink's decode-failure path (on JetStream, the
+  decode-failure subject). The host flags them for
+  review; discarding them loses data nobody can recover.
+- **Advance a mark only past what was acknowledged.** The high-water mark you
+  return covers only events the sink accepted. On an error, return the furthest
+  acknowledged point - possibly the mark you were given.
+- **Keep nothing.** Your marks live with the host. Do not write them to a file
+  or a database; the next request tells you where to start.
 
 ## 4a. If a host dials you over a network
 
@@ -120,13 +114,13 @@ plaintext working off the local machine.
 
 ## 6. Getting data back from the host
 
-Only if your subsystem needs it. A pure transform - most decoders - needs
-nothing here.
+Only if your subsystem needs it. A method needs nothing here: everything it
+needs arrives in the request.
 
 The single connection carries a `GRPCBroker` that brokers connections in both
 directions, so you can dial back to host-served services. Which services exist is
-per subsystem and defined in that subsystem's `.proto`; a method uses
-`CheckpointService` and `EventSinkService`.
+per subsystem and defined in that subsystem's `.proto`; the auth provider's
+session, provisioning and audit callbacks are the ones that exist today.
 
 A report does **not** use broker query services. It reads through the host's own
 HTTP API, using a short-lived credential the host supplies for that one
@@ -153,7 +147,7 @@ host needs the same four facts:
 
 Check your host's documentation for the format it expects.
 
-## Minimal decoder, in pseudocode
+## Minimal poller, in pseudocode
 
 ```
 if env["TSIGMA_PLUGIN_MAGIC"] != "tsigma-plugin-v1":
@@ -161,7 +155,7 @@ if env["TSIGMA_PLUGIN_MAGIC"] != "tsigma-plugin-v1":
 
 port   = bind("127.0.0.1:0")
 server = grpc_server()
-server.add(DecoderService(impl))
+server.add(MethodService(impl))
 server.add(HealthService())          # grpc.health.v1
 server.add(GRPCControllerService())  # graceful shutdown
 server.start()
@@ -170,23 +164,23 @@ stdout("1|1|tcp|127.0.0.1:" + port + "|grpc"); flush()
 server.wait()
 ```
 
-`Decode`, in the same shape:
+`Poll`, in the same shape:
 
 ```
-chunks = []
-for request in stream:                  # host sends bounded byte chunks
-    chunks.append(request.chunk)
+sink = open_sink(request.sink)               # reject a kind you do not know
 
-events = my_parser(join(chunks))        # your format, your code
-
-batch = arrow_batch(
-    event_time  = [e.timestamp for e in events],   # timestamp[us], no tz
-    event_code  = [e.code      for e in events],   # int32
-    event_param = [e.param     for e in events],   # int32
-)
-batch.schema.metadata["tsigma.time_semantics"] = "naive_local"   # or "utc"
-
-send(DecodeResponse(events_arrow_ipc = batch))
-send(DecodeResponse(status = DecodeStatus(outcome = SUCCESS,
-                                        events_emitted = len(events))))
+for ep in request.endpoints:
+    mark = ep.high_water_mark                # unset on first collection
+    try:
+        for raw in fetch_since(ep.config, mark):        # your transport
+            events, bad = my_parser(raw)                # your format
+            to_utc(events, ep.source_timezone)
+            sink.publish(ep.device_id, events)          # waits for the ack
+            if bad: sink.publish_failure(ep.device_id, bad)
+            mark = advance(mark, raw)                   # only after the ack
+        send(PollResponse(device_id = ep.device_id, ok = true,
+                        high_water_mark = mark))
+    except err:
+        send(PollResponse(device_id = ep.device_id, ok = false,
+                        error = str(err), high_water_mark = mark))
 ```

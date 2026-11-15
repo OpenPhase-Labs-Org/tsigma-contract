@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-06-27
+- Amended: 2026-11-13 - ingested events leave the plugin wire ([0021](0021-method-publishes-to-the-sink-it-is-given.md))
 
 ## Context
 
@@ -32,16 +33,20 @@ Each host maps to its native types **after** the boundary.
   host materializes from those rows - a dataframe, structs, anything else - is
   its own private business and never appears on the wire.
 
+## Amendment (2026-11-13): ingested events leave this wire
+
+The decision stands. Ingested events no longer cross the plugin connection: a
+method publishes them to its sink as `openphase.v1` batches
+([0021](0021-method-publishes-to-the-sink-it-is-given.md)). The canonical Arrow
+event schemas and the time-semantics key are withdrawn; Arrow remains the form
+for report rows and other bulk data on this wire.
+
 ## Consequences
 
-- Canonical Arrow schemas (`DecodedEvent`, `SensorDetection`) live in TYPES.md.
 - Reports return a view-model plus Arrow rows, never a host-native table object
   (see [0018](0018-report-view-model-richness.md)).
-- Event batches carry the time-semantics schema-metadata key (see
-  [0012](0012-time-semantics-declared-at-describe.md)).
 - Bulk payloads are streamed, never one large message (see
   [0009](0009-never-send-max.md)).
 - Related: [0009](0009-never-send-max.md),
-  [0012](0012-time-semantics-declared-at-describe.md),
-  [0013](0013-decoder-output-arrow-streamed.md),
-  [0018](0018-report-view-model-richness.md).
+  [0018](0018-report-view-model-richness.md),
+  [0021](0021-method-publishes-to-the-sink-it-is-given.md).

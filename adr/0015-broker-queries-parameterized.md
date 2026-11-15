@@ -4,6 +4,7 @@
 - Date: 2026-06-27
 - Amended: 2026-08-31 - no vendor-composed query crosses the boundary at all; the
   rule stands for anything that would
+- Amended: 2026-11-13 - method broker services withdrawn; auth callbacks remain ([0022](0022-host-holds-the-high-water-mark.md))
 
 ## Context
 
@@ -48,6 +49,13 @@ typed facts that the host acts on under its own session. None takes a query, and
 this rule is why none may.
 
 This is a stronger form of what the decision protected, not a relaxation of it.
+
+## Amendment (2026-11-13): the method subjects are gone
+
+The rule stands. The method-side reads and writes listed above are withdrawn
+([0006](0006-broker-consume-side-data-plane.md), amended): a method's high-water
+mark travels in its request and result ([0022](0022-host-holds-the-high-water-mark.md)). The live subjects are the
+auth provider's session, provisioning and audit callbacks.
 
 ## Consequences
 
