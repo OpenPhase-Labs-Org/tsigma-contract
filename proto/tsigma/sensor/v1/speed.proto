@@ -1,0 +1,55 @@
+// Copyright (c) 2026 OpenPhase Labs, LLC
+// SPDX-License-Identifier: MPL-2.0
+
+// TSIGMA Contract - Sensor payloads: per-vehicle speed events.
+//
+// Trust posture: UNTRUSTED-VENDOR-OK. This is not a service. It is the payload a
+// method publishes to the sink for roadside speed sensors (radar such as the
+// Wavetronix SmartSensor Advance), the way openphase.v1.CompactEventBatch is
+// the payload for controller event logs. The host's consumer is the only reader:
+// it attributes a batch by the subject it arrived on, checks intersection_id
+// against that subject, quarantines implausible times, and flags what it
+// cannot reconcile. Nothing in a batch is trusted because the batch says so.
+//
+// VALUES AS OBSERVED: detector_id, mph and kph are carried exactly as the
+// sensor reported them. A method never clamps, rounds, derives one unit from
+// the other, or drops a reading it finds implausible; an out-of-range speed or
+// a kph that does not match its mph is evidence, and the host flags it.
+//
+// TIME: base_timestamp_ns is UTC nanoseconds since the Unix epoch. Each event's
+// time is base + offset_ms. A sensor that does not timestamp its readings is
+// stamped by the method with its receive time, in UTC.
+//
+// Per-subsystem versioning: v1, versioned independently of the subsystem
+// contracts. Self-contained; no imports.
+
+syntax = "proto3";
+
+package tsigma.sensor.v1;
+
+option go_package = "github.com/OpenPhase-Labs/tsigma-contract/gen/go/tsigma/sensor/v1;sensorv1";
+
+// SpeedEventBatch is one published message of speed readings for one
+// intersection.
+message SpeedEventBatch {
+  // The agency's signal identifier the readings belong to. Must equal the
+  // identifier in the subject the batch is published on.
+  string intersection_id = 1;
+  // Batch base time, UTC nanoseconds since the Unix epoch.
+  int64 base_timestamp_ns = 2;
+  // The readings, each offset from the base.
+  repeated SpeedEvent events = 3;
+}
+
+// SpeedEvent is one vehicle speed reading, as observed.
+message SpeedEvent {
+  // Milliseconds after the batch base time.
+  uint32 offset_ms = 1;
+  // The sensor's identifier for the detection zone that measured the vehicle
+  // (the Wavetronix sensor tag). Matched host-side to a configured detector.
+  string detector_id = 2;
+  // Speed in miles per hour, as the sensor reported it.
+  uint32 mph = 3;
+  // Speed in kilometres per hour, as the sensor reported it.
+  uint32 kph = 4;
+}
