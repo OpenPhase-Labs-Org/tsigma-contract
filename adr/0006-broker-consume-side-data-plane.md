@@ -5,6 +5,7 @@
 - Amended: 2026-08-31 - report reads move to the host API under a per-invocation
   credential; the broker keeps method-side writes
 - Amended: 2026-11-13 - method-side broker services are withdrawn ([0020](0020-poller-and-decoder-are-one-component.md), [0022](0022-host-holds-the-high-water-mark.md))
+- Amended: 2026-12-03 - a metric plugin writes its own database; the host still gives no plugin access to its data ([0023](0023-metric-plugins-own-their-data-and-are-fed-committed-batches.md))
 
 ## Context
 
@@ -73,9 +74,22 @@ and device listing are withdrawn from `tsigma/method/v1`.
 The sink's connection credentials are handed to the method in the request.
 They reach the stream, not the database.
 
+## Amendment (2026-12-03): a plugin may own a database of its own
+
+The host still gives no plugin credentials to, or the schema of, the host's data.
+What changes is that a plugin may own data of its own. A metric plugin
+([0023](0023-metric-plugins-own-their-data-and-are-fed-committed-batches.md)) writes
+its own tables, in its own namespace, with database credentials the operator
+configures for it, not the host. Those credentials reach only the plugin's own
+namespace. The plugin is fed committed events on the plugin connection; it reads
+nothing of the host's from the database.
+
 ## Consequences
 
-- A report defines no consume-side broker services, and neither does a method.
+- No plugin is given credentials to, or the schema of, the host's data. A metric
+  plugin holds operator-configured credentials for its own namespace only.
+- A report defines no consume-side broker services, and neither does a method or a
+  metric plugin.
   Auth defines session, provisioning and audit callbacks.
 - The broker is `go-plugin`-native ([0002](0002-freeze-wire-protocol.md)).
 - This is the containment that makes the untrusted tier safe

@@ -1,0 +1,139 @@
+// Copyright (c) 2026 OpenPhase Labs, LLC
+// SPDX-License-Identifier: MPL-2.0
+
+// TSIGMA Contract - Metric subsystem (aggregations and rollups on the server).
+//
+// A metric plugin builds derived data -- aggregations, rollups, a metrics
+// platform's tables -- from events as the host stores them (ADR-0023). After
+// each commit the host streams the committed batch to every metric plugin as
+// Arrow record batches (TYPES.md, "Committed events"). The plugin writes what it
+// derives to its OWN tables, in its own namespace, with database credentials the
+// operator configures for it; the host never gives a plugin access to the
+// host's data in the database.
+//
+// POSITION: the host keeps each plugin's position. The plugin acknowledges a
+// batch only after it has durably written what it derived from it; on
+// reconnect the host resumes after the last acknowledged batch. A plugin
+// therefore sees a batch at least once, and must make its writes idempotent,
+// keyed on (signal, sequence) where events carry one.
+//
+// INGEST NEVER WAITS: the host stores events whether or not a plugin is keeping
+// up. A slow or stopped plugin falls behind and catches up from its position.
+//
+// Browser-side metric modules are WebAssembly and are not part of this service
+// (ADR-0024).
+//
+// Wire types (see TYPES.md):
+//   - committed events -> Apache Arrow record batches (bytes, IPC stream)
+//   - describe, control, acknowledgements -> protobuf
+//
+// Per-subsystem versioning: v1, independently versioned from the other
+// subsystems (PROTOCOL.md section 5). Self-contained; depends only on
+// well-known protobuf types.
+
+syntax = "proto3";
+
+package tsigma.metric.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/OpenPhase-Labs/tsigma-contract/gen/go/tsigma/metric/v1;metricv1";
+
+// ===========================================================================
+// IMPLEMENT-SIDE (host -> plugin)
+// ===========================================================================
+
+// MetricService is implemented by a metric plugin and called by the host.
+service MetricService {
+  // Describe returns the plugin's identity and what it consumes, so the host
+  // can register it and send it only the events it needs.
+  rpc Describe(DescribeRequest) returns (DescribeResponse);
+
+  // HealthCheck reports the plugin's domain readiness, distinct from the
+  // envelope grpc.health.v1.Health liveness (PROTOCOL.md section 2): for
+  // example, whether it can reach its own database.
+  rpc HealthCheck(HealthCheckRequest) returns (HealthCheckResponse);
+
+  // Consume is long-lived. The host sends committed batches in commit order,
+  // starting after the plugin's last acknowledged position; the plugin sends an
+  // Ack for each batch once it has durably written what it derived from it.
+  // The host keeps the acknowledged position. Either side may end the stream;
+  // the host reconnects and resumes after the last acknowledged batch.
+  rpc Consume(stream ConsumeRequest) returns (stream ConsumeResponse);
+}
+
+// DeviceScope is which kind of events a plugin consumes: controller events
+// and sensor events are stored apart.
+enum DeviceScope {
+  DEVICE_SCOPE_UNSPECIFIED = 0;  // defaults to CONTROLLER
+  DEVICE_SCOPE_CONTROLLER = 1;
+  DEVICE_SCOPE_SENSOR = 2;
+}
+
+message DescribeRequest {}
+
+message DescribeResponse {
+  string name = 1;          // registry key, e.g. "atspm-aggregations"
+  string description = 2;
+  // Version of this plugin build. Recorded with the plugin's position, so a
+  // derived table can be traced to the build that wrote it.
+  string version = 3;
+  repeated DeviceScope scopes = 4;
+  // Event codes the plugin needs. Empty = every code. The host may send only
+  // these; a plugin must not rely on receiving codes it did not ask for.
+  repeated uint32 event_codes = 5;
+}
+
+message HealthCheckRequest {}
+
+message HealthCheckResponse {
+  bool healthy = 1;
+  // Optional human-readable detail; empty when healthy. Not used for control
+  // flow.
+  string detail = 2;
+}
+
+// ConsumeRequest is one message from the host on the Consume stream.
+message ConsumeRequest {
+  oneof payload {
+    // Sent once, first: where this stream resumes.
+    Start start = 1;
+    // One committed batch, in commit order.
+    CommittedBatch batch = 2;
+  }
+}
+
+message Start {
+  // The position the stream resumes after: the plugin's last acknowledged
+  // position as the host holds it. Empty = from the plugin's configured start.
+  string resume_after = 1;
+}
+
+// CommittedBatch is one commit's events for this plugin. A large commit is sent
+// as several CommittedBatch messages sharing a position, each well under the
+// gRPC cap (ADR-0009); only the last has final = true.
+message CommittedBatch {
+  // Opaque, host-assigned position of the commit, in commit order. The plugin
+  // echoes it in Ack.
+  string position = 1;
+  // When the host committed the events.
+  google.protobuf.Timestamp committed_at = 2;
+  // One Apache Arrow IPC stream of committed events, in the schema TYPES.md
+  // gives under "Committed events".
+  bytes events_arrow_ipc = 3;
+  // True on the last message of this position.
+  bool final = 4;
+}
+
+// ConsumeResponse is one message from the plugin on the Consume stream.
+message ConsumeResponse {
+  oneof payload {
+    Ack ack = 1;
+  }
+}
+
+// Ack confirms the plugin has durably written everything it derived from the
+// batches up to and including this position.
+message Ack {
+  string position = 1;
+}

@@ -26,7 +26,7 @@ the wire.
 
 ## Ingested events
 
-Ingested events do not cross the plugin connection. A method publishes them to
+Ingested events do not cross a method's plugin connection. A method publishes them to
 the sink its request names (ADR-0021), as `openphase.v1` batches with event
 times already converted to UTC using the endpoint's `source_timezone`. There is
 therefore no Arrow event schema and no time-semantics key in this contract.
@@ -40,6 +40,27 @@ is unambiguous:
 device_id, validation_metadata JSONB )`. `signal_id` / `device_id` /
 `validation_metadata` are host-resolved on consume (signal lookup,
 validate-and-flag), never supplied by the method (ADR-0010).
+
+## Committed events
+
+Committed events are what a metric plugin receives (ADR-0023): the events as the
+host stored them, streamed after each commit as an Arrow IPC stream inside
+`CommittedBatch.events_arrow_ipc`. One row per event:
+
+| Column | Arrow type | Notes |
+|--------|------------|-------|
+| `signal_id` | utf8 | The intersection the event belongs to, from the subject it arrived on. |
+| `event_time` | timestamp[us], UTC | As observed; never adjusted. |
+| `event_code` | uint32 | As observed. |
+| `event_param` | uint32 | As observed. |
+| `sequence` | nullable uint64 | The intersection's event sequence; null when the producer gave none. |
+| `time_flag` | nullable utf8 | Set when the host flagged the event's time; null otherwise. |
+
+A plugin keys idempotent writes on `(signal_id, sequence)` where `sequence` is
+present, since it may see a batch more than once.
+
+The same schema is the input of a browser-side metric module (ADR-0024), so a
+calculation shared by a plugin and a module reads one shape.
 
 ## Report view-models
 

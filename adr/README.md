@@ -43,11 +43,11 @@ describes the pre-amendment surface is a defect, not history.
 |-----|-------|--------|---------|
 | [0001](0001-one-shared-contract-owned-and-published.md) | One shared contract, owned by OpenPhase Labs, LLC and published under MPL-2.0 | Accepted | - |
 | [0002](0002-freeze-wire-protocol.md) | Freeze the go-plugin gRPC wire protocol as TSIGMA Plugin Protocol v1 (spec is authority, not the library) | Accepted | - |
-| [0003](0003-per-subsystem-contract-set.md) | Per-subsystem contract set, not one monolithic contract | Accepted | 2026-11-13 |
+| [0003](0003-per-subsystem-contract-set.md) | Per-subsystem contract set, not one monolithic contract | Accepted | 2026-11-13, 2026-12-03 |
 | [0004](0004-per-subsystem-versioning.md) | Per-subsystem version negotiation, not a single global app-protocol version | Accepted | - |
 | [0005](0005-multi-contract-binaries-stay-separate.md) | Multi-contract binaries allowed; contracts stay separate; host orchestrates (no merged black box) | Superseded by [0020](0020-poller-and-decoder-are-one-component.md) | - |
-| [0006](0006-broker-consume-side-data-plane.md) | Broker consume-side data-plane: no DB credentials/schema to plugins; host serves tenant-scoped | Accepted | 2026-08-31, 2026-11-13 |
-| [0007](0007-trust-tiers.md) | Trust tiers: untrusted-vendor-OK vs privileged (auth/storage) | Accepted | 2026-08-31, 2026-11-13 |
+| [0006](0006-broker-consume-side-data-plane.md) | Broker consume-side data-plane: no DB credentials/schema to plugins; host serves tenant-scoped | Accepted | 2026-08-31, 2026-11-13, 2026-12-03 |
+| [0007](0007-trust-tiers.md) | Trust tiers: untrusted-vendor-OK vs privileged (auth/storage) | Accepted | 2026-08-31, 2026-11-13, 2026-12-03 |
 | [0008](0008-wire-types-arrow-protobuf.md) | Wire types: Arrow IPC for bulk/tabular, protobuf for structured/small; no language-native serialization | Accepted | 2026-11-13 |
 | [0009](0009-never-send-max.md) | never-send-max: batch/stream, never raise the gRPC cap | Accepted | 2026-11-13 |
 | [0010](0010-integrity-spine-ownership.md) | Integrity-spine ownership: host attaches signal_id/device_id/validation_metadata; transport/transform plugins are pure | Accepted | 2026-11-13 |
@@ -63,6 +63,9 @@ describes the pre-amendment surface is a defect, not history.
 | [0020](0020-poller-and-decoder-are-one-component.md) | A method collects and decodes as one component; there is no decoder subsystem | Accepted | - |
 | [0021](0021-method-publishes-to-the-sink-it-is-given.md) | A method publishes decoded events, in UTC, to the sink the host names | Accepted | - |
 | [0022](0022-host-holds-the-high-water-mark.md) | The host holds each endpoint's high-water mark; the method returns it | Accepted | - |
+| [0023](0023-metric-plugins-own-their-data-and-are-fed-committed-batches.md) | Metric plugins own their data and are fed committed batches | Proposed | - |
+| [0024](0024-metric-modules-are-webassembly-for-the-browser.md) | Metric modules are WebAssembly modules for the browser | Proposed | - |
+| [0025](0025-a-report-is-a-run-over-many-signals-that-produces-a-document.md) | A report is a run over many signals that produces a document | Proposed | - |
 
 ## Self-containment
 
