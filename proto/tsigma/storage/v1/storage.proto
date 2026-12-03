@@ -6,8 +6,8 @@
 // Trust posture: PRIVILEGED - FIRST-PARTY OR DOT-SANCTIONED ONLY.
 // Storage is one of the two trust ROOTS that broker mediation cannot contain
 // (the other is auth). Unlike an untrusted-vendor subsystem - which is crash-
-// isolated, given no credentials, and handed only tenant-scoped data through
-// host broker services - a storage backend IS the data layer: it physically
+// isolated, given no credentials, and handed only the data the host chooses
+// through host broker services - a storage backend IS the data layer: it physically
 // holds the bytes the host persists (cold-tier Parquet, raw device-file
 // archives, report exports, any blob-oriented I/O). A malicious storage
 // backend is exfiltration / silent integrity loss, not a contained compute
