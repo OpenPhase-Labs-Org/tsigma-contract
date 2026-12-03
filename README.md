@@ -28,6 +28,7 @@ organisation's build. The ecosystem does not fragment when someone forks.
 | Plugin wire protocol (frozen) | [`PROTOCOL.md`](PROTOCOL.md) | handshake, health, lifecycle, bidirectional broker - pinned to TSIGMA's own version, not "whatever go-plugin ships" |
 | Wire-type conventions | [`TYPES.md`](TYPES.md) | Apache Arrow IPC for bulk/tabular; protobuf for structured/small; no language-native serialization on the wire |
 | Per-subsystem service contracts | [`proto/`](proto/) | one `.proto` package per **wire** plugin subsystem: method, report, auth, notify, storage (five). Validation is core to the host - see below. |
+| Sensor payloads | [`proto/tsigma/sensor/v1/`](proto/tsigma/sensor/v1/) | bus payloads for roadside sensors, not a service: `SpeedEventBatch` carries per-vehicle speeds as observed |
 | Version pins | [`VERSION`](VERSION) | contract SemVer + the pinned integer plugin-protocol version |
 
 **Validation is core, not a wire subsystem.** The poison-aware validation/integrity
