@@ -7,6 +7,9 @@
   ([0006](0006-broker-consume-side-data-plane.md))
 - Amended: 2026-11-13 - a method is contained by what the host hands it, not by
   broker services ([0020](0020-poller-and-decoder-are-one-component.md))
+- Amended: 2026-12-03 - the metric plugin's tier is open; a metric module is
+  contained by the browser ([0023](0023-metric-plugins-own-their-data-and-are-fed-committed-batches.md),
+  [0024](0024-metric-modules-are-webassembly-for-the-browser.md))
 
 ## Context
 
@@ -56,6 +59,18 @@ high-water marks. Publishing to a stream rather than to a host gRPC call changes
 nothing in trust terms - the host still validates before anything reaches the
 database.
 
+## Amendment (2026-12-03): metric plugins and metric modules
+
+A **metric plugin** ([0023](0023-metric-plugins-own-their-data-and-are-fed-committed-batches.md))
+receives every committed event it asks for and writes its own namespace with
+operator-configured credentials. It cannot reach the host's data in the database or
+assert identity, so it is not a trust root as auth and storage are; but it sees all
+of the agency's events, not one request's. Which tier it belongs to is **open**.
+
+A **metric module** ([0024](0024-metric-modules-are-webassembly-for-the-browser.md))
+runs in the browser's sandbox with only the events and parameters it is given, and
+is untrusted-vendor-OK.
+
 ## Consequences
 
 - No certification apparatus is needed for the untrusted tier; provenance plus
@@ -63,6 +78,9 @@ database.
   their own merits, not trust controls).
 - The privileged tier needs a host-side registration gate **by mechanism, not by
   "should"** - the mechanism is open ([0016](0016-privileged-tier-enforcement.md)).
+- A metric module is untrusted-vendor-OK; a metric plugin's tier is open.
 - Related: [0006](0006-broker-consume-side-data-plane.md),
   [0016](0016-privileged-tier-enforcement.md),
-  [0020](0020-poller-and-decoder-are-one-component.md).
+  [0020](0020-poller-and-decoder-are-one-component.md),
+  [0023](0023-metric-plugins-own-their-data-and-are-fed-committed-batches.md),
+  [0024](0024-metric-modules-are-webassembly-for-the-browser.md).

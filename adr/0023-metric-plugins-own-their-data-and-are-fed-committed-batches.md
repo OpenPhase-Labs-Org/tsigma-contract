@@ -1,0 +1,62 @@
+# 0023. Metric plugins own their data and are fed committed batches
+
+- Status: Proposed
+- Date: 2026-12-03
+
+## Context
+
+The host collects and stores raw events; it is not the analytics. Aggregations,
+rollups, and the derived tables of metrics platforms have to be built from those
+events as they are stored, late events included, by code the host does not own:
+the host's own aggregations, an agency's metrics platform, or a vendor's. Some of
+that code is not open source and cannot become part of a host.
+
+A metric of this kind needs every event as it is stored, and tables of its own whose
+schema it controls. Neither fits a subsystem whose plugin receives no data but
+what one request hands it and writes nothing but a reply.
+
+## Decision
+
+A sixth wire subsystem, `metric`, in `proto/tsigma/metric/v1/`.
+
+- **Fed committed batches.** After each commit, the host streams the committed batch
+  to every metric plugin as Arrow record batches (TYPES.md, "Committed events"). The
+  plugin acknowledges a position once it has written what it derived from the batch;
+  the host keeps each plugin's position and resumes from it.
+- **Never holds up ingest.** The host stores events whether or not a metric plugin
+  is keeping up. A slow or stopped plugin falls behind and catches up from its
+  position.
+- **Owns its data.** A metric plugin writes its own tables, in its own namespace,
+  with database credentials the operator configures for it. The host never gives a
+  plugin access to the host's data in the database, and a plugin's credentials
+  reach only its own namespace.
+- **Learns what changed from what it is fed.** A batch names every signal and time
+  it touched, so a plugin recomputes only what changed, late events included, with
+  no watermark or reconcile.
+- **Runs where the deployment puts it:** as a child process of the host, or as its
+  own server the host streams to.
+
+## Rationale
+
+- Feeding committed batches means a plugin sees exactly what was stored, when it is
+  stored, without a pull, a watermark, or access to the host's tables.
+- A plugin that owns its tables controls its own schema and migrations; a host
+  writing on its behalf would have to create, migrate, and write tables whose shape
+  belongs to someone else.
+- Keeping the plugin's position in the host, not the plugin, lets a plugin crash or
+  be replaced without losing its place.
+
+## Consequences
+
+- `metric` is a wire subsystem with its own version (0004).
+- A metric plugin holds database credentials for its own namespace only; this is
+  the one subsystem whose plugin writes a database, and it writes only its own
+  (0006).
+- Committed events cross the plugin connection, which TYPES.md now describes.
+- Open: the trust tier of a metric plugin. It receives every committed event and
+  writes its own namespace, but cannot reach the host's data in the database or
+  assert identity (0007).
+- Related: [0003](0003-per-subsystem-contract-set.md),
+  [0006](0006-broker-consume-side-data-plane.md), [0007](0007-trust-tiers.md),
+  [0008](0008-wire-types-arrow-protobuf.md), [0009](0009-never-send-max.md),
+  [0024](0024-metric-modules-are-webassembly-for-the-browser.md).

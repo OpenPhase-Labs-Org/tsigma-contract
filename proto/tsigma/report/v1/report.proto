@@ -3,9 +3,11 @@
 
 // TSIGMA Contract - Report subsystem.
 //
-// Trust posture: UNTRUSTED-VENDOR-OK. A report plugin computes an analytics
-// view over a signal + time-range. It receives NO database credentials and NO
-// schema.
+// Trust posture: UNTRUSTED-VENDOR-OK. A report plugin is a scheduled or
+// requested run over many signals and a time range that reads derived data --
+// the results of metric plugins (tsigma.metric.v1) -- and produces a document
+// (ADR-0025). Per-signal interactive views are metrics, not reports. A report
+// receives NO database credentials and NO schema.
 //
 // A report reads through the HOST'S OWN API, authenticated with a short-lived
 // credential the host mints for the invocation - as the user the report is
