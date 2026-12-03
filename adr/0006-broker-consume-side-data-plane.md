@@ -6,6 +6,7 @@
   credential; the broker keeps method-side writes
 - Amended: 2026-11-13 - method-side broker services are withdrawn ([0020](0020-poller-and-decoder-are-one-component.md), [0022](0022-host-holds-the-high-water-mark.md))
 - Amended: 2026-12-03 - a metric plugin writes its own database; the host still gives no plugin access to its data ([0023](0023-metric-plugins-own-their-data-and-are-fed-committed-batches.md))
+- Amended: 2026-12-03 - a host serves one agency; there is no tenancy, and "tenant context" means the operator's access policy
 
 ## Context
 
@@ -84,8 +85,18 @@ configures for it, not the host. Those credentials reach only the plugin's own
 namespace. The plugin is fed committed events on the plugin connection; it reads
 nothing of the host's from the database.
 
+## Amendment (2026-12-03): one agency per host, no tenancy
+
+A host serves one agency. Separate agencies run separate installations; there is no
+tenancy in a host's database or application. Where this record says "tenant
+context" or "tenant-scoped", read: the deploying operator's access policy for the
+user a request runs on behalf of. The containment is unchanged -- a plugin reaches
+only what the host hands it -- but there is no tenant boundary for it to stay
+within.
+
 ## Consequences
 
+- A host serves one agency; nothing in the contract carries a tenant.
 - No plugin is given credentials to, or the schema of, the host's data. A metric
   plugin holds operator-configured credentials for its own namespace only.
 - A report defines no consume-side broker services, and neither does a method or a

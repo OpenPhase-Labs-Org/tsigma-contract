@@ -18,8 +18,8 @@
 //
 // The host API applies the deploying operator's access policy per data
 // category. Reading through it means a report is bounded by that policy for the
-// user it runs on behalf of, rather than by a second notion of tenant scope
-// maintained separately on a broker.
+// user it runs on behalf of, rather than by a second access policy maintained
+// separately on a broker.
 //
 // Implement-side (host -> plugin): Describe returns identity + param schema +
 // export capabilities; Generate runs the report for validated params and

@@ -82,9 +82,10 @@ The single host<->plugin connection carries a **`GRPCBroker`** that can broker
 
 **The plugin never receives database credentials or schema.** It asks a host
 broker service for what it needs; the host answers **from its own session, under
-the request's tenant context**. This host-mediated data plane - not a sandbox - is
-what contains an untrusted plugin: it can compute, but it can only reach data the
-host hands it, tenant-scoped.
+the operator's access policy for the request**. This host-mediated data plane - not
+a sandbox - is what contains an untrusted plugin: it can compute, but it can only
+reach data the host hands it. A host serves one agency; there is no tenancy within
+a host (ADR-0006).
 
 Broker service definitions live **per subsystem**, defined only where a subsystem
 needs them. A method uses none: it receives its endpoints, sink and high-water
