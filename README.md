@@ -27,7 +27,7 @@ organisation's build. The ecosystem does not fragment when someone forks.
 |-------|---------|---------|
 | Plugin wire protocol (frozen) | [`PROTOCOL.md`](PROTOCOL.md) | handshake, health, lifecycle, bidirectional broker - pinned to TSIGMA's own version, not "whatever go-plugin ships" |
 | Wire-type conventions | [`TYPES.md`](TYPES.md) | Apache Arrow IPC for bulk/tabular; protobuf for structured/small; no language-native serialization on the wire |
-| Per-subsystem service contracts | [`proto/`](proto/) | one `.proto` package per **wire** plugin subsystem: method, report, auth, notify, storage, metric (six). Validation is core to the host - see below. |
+| Per-subsystem service contracts | [`proto/`](proto/) | one `.proto` package per **wire** plugin subsystem: method, auth, notify, storage, metric (five). A metric plugin also serves the reports read from its data. Validation is core to the host - see below. |
 | Metric modules | [`adr/0024`](adr/0024-metric-modules-are-webassembly-for-the-browser.md) | browser-side metrics are WebAssembly modules, not a wire subsystem: events in and points out as Arrow IPC |
 | Sensor payloads | [`proto/tsigma/sensor/v1/`](proto/tsigma/sensor/v1/) | bus payloads for roadside sensors, not a service: `SpeedEventBatch` carries per-vehicle speeds as observed |
 | Version pins | [`VERSION`](VERSION) | contract SemVer + the pinned integer plugin-protocol version |
@@ -98,8 +98,8 @@ RPCs themselves.
 ## Status
 
 **DRAFT.** The governance, the frozen base protocol, the wire-type conventions,
-all **six wire subsystem contracts** (`method`, `report`, `notify`, `auth`,
-`storage`, `metric`), and the **25 contract ADRs** ([`adr/`](adr/)) are authored,
+all **five wire subsystem contracts** (`method`, `notify`, `auth`, `storage`,
+`metric`), and the **25 contract ADRs** ([`adr/`](adr/)) are authored,
 and the `.proto` set builds and lints clean (ADR-0019).
 
 It stays draft until a TSIGMA host implements it. A contract is proven by a host
@@ -111,9 +111,8 @@ change is still legitimate. The checks above exist to make breakage
 Open items are flagged in-file: the privileged-tier enforcement mechanism
 (ADR-0016), the auth login-flow transport's final shape (ADR-0017, leaning shape
 a), release mechanics - publishing, tagging, CI (ADR-0019), the open
-`[DESIGN-CHECK]`s in `method.proto` (ADR-0021), the metric plugin's trust tier
-(ADR-0023), and the metric module's export names and memory conventions
-(ADR-0024).
+`[DESIGN-CHECK]`s in `method.proto` (ADR-0021), and the metric module's export
+names and memory conventions (ADR-0024).
 
 ## License
 

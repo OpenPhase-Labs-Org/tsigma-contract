@@ -64,7 +64,8 @@ calculation shared by a plugin and a module reads one shape.
 
 ## Report view-models
 
-Report results cross the wire as **protobuf view-model messages** (structured),
+Report results, returned by `MetricService.Generate` (ADR-0025), cross the wire
+as **protobuf view-model messages** (structured),
 optionally accompanied by an **Arrow** payload for bulk row data. Never a
 host-native table object on the wire. Each host renders the view-model with its
 own UI layer.

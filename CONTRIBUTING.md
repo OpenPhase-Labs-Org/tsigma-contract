@@ -83,12 +83,13 @@ conversation and it comes first.
   never crosses the boundary.
 - **Subsystems are versioned independently**
   ([0004](adr/0004-per-subsystem-versioning.md)). A breaking `method/v2` must
-  not invalidate anyone's `report` plugins. No `.proto` here imports another
+  not invalidate anyone's `metric` plugins. No `.proto` here imports another
   subsystem's `.proto` — that coupling is what the per-subsystem split exists to
   prevent, so duplicate the enum rather than import it.
-- **A plugin gets no database credentials and no schema**
-  ([0006](adr/0006-broker-consume-side-data-plane.md)). Anything a plugin needs
-  it asks the host for, and the host answers under its own session.
+- **A plugin gets no database credentials and no schema** for the host's data
+  ([0006](adr/0006-broker-consume-side-data-plane.md)). A metric plugin holds
+  credentials for its own namespace only
+  ([0023](adr/0023-metric-plugins-own-their-data-and-are-fed-committed-batches.md)).
 - **No vendor-composed query crosses the boundary**
   ([0015](adr/0015-broker-queries-parameterized.md)). Consume-side services take
   typed keys and typed facts. If you find yourself adding a field that carries a
@@ -105,7 +106,9 @@ conversation and it comes first.
 The wire boundary is uniform; the trust posture is not
 ([0007](adr/0007-trust-tiers.md)).
 
-- **Untrusted-vendor-OK** — `method`, `report`, `notify`. Assume an
+- **Contained by what it owns** — `metric`. It can damage only its own
+  namespace; ask what a plugin could do to it with the surface you are adding.
+- **Untrusted-vendor-OK** — `method`, `notify`. Assume an
   arbitrary vendor binary implements this and ask what it could do with the
   surface you are adding.
 - **Privileged** — `auth` and `storage`. These are trust roots that mediation
