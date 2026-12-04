@@ -58,14 +58,14 @@ describes the pre-amendment surface is a defect, not history.
 | [0015](0015-broker-queries-parameterized.md) | Broker queries are parameterized; raw SQL never crosses to a plugin | Accepted | 2026-08-31, 2026-11-13 |
 | [0016](0016-privileged-tier-enforcement.md) | Privileged-tier enforcement mechanism | Open | - |
 | [0017](0017-auth-login-flow-transport.md) | Auth login-flow transport over the gRPC wire (HTTP-over-gRPC) | Proposed (leaning shape a) | - |
-| [0018](0018-report-view-model-richness.md) | Report view-model richness (minimal vs structured) | Accepted (provisional minimal) | - |
+| [0018](0018-report-view-model-richness.md) | Report view-model richness (minimal vs structured) | Accepted (provisional minimal) | 2026-12-03 |
 | [0019](0019-buf-as-verification-toolchain.md) | `buf` is the contract's verification toolchain; codegen stays with the consumer | Accepted | - |
 | [0020](0020-poller-and-decoder-are-one-component.md) | A method collects and decodes as one component; there is no decoder subsystem | Accepted | - |
 | [0021](0021-method-publishes-to-the-sink-it-is-given.md) | A method publishes decoded events, in UTC, to the sink the host names | Accepted | - |
 | [0022](0022-host-holds-the-high-water-mark.md) | The host holds each endpoint's high-water mark; the method returns it | Accepted | - |
 | [0023](0023-metric-plugins-own-their-data-and-are-fed-committed-batches.md) | Metric plugins own their data and are fed committed batches | Proposed | - |
 | [0024](0024-metric-modules-are-webassembly-for-the-browser.md) | Metric modules are WebAssembly modules for the browser | Proposed | - |
-| [0025](0025-a-report-is-a-run-over-many-signals-that-produces-a-document.md) | A report is a run over many signals that produces a document | Proposed | - |
+| [0025](0025-reports-are-served-by-metric-plugins.md) | Reports are served by metric plugins; there is no report subsystem | Proposed | - |
 
 ## Self-containment
 

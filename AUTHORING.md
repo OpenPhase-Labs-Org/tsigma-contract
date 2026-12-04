@@ -57,9 +57,14 @@ host knows what you can do.
   mark) and a `Sink`. You publish decoded events to the sink and return each
   endpoint's new high-water mark.
 
-**Report** - `proto/tsigma/report/v1/report.proto`
-- `Describe` and `Generate`. `Generate` streams exactly one `ViewModel` first,
-  then zero or more Arrow batches of rows.
+**Metric** (derived data and its reports) - `proto/tsigma/metric/v1/metric.proto`
+- `Describe`, `HealthCheck`, `Consume` and `Generate`. You run continuously.
+- `Describe` declares the events you need and the reports you serve.
+- On `Consume` the host streams the committed events you declared. Write what you
+  derive to your own namespace, then `Ack` the position. Make writes idempotent:
+  you may see a batch twice.
+- `Generate` runs one of your reports from your own data: exactly one
+  `ViewModel` first, then zero or more Arrow batches of rows.
 
 **Notify** - `proto/tsigma/notify/v1/notify.proto`
 - `Describe` and `Send`. `Send` is advisory: a non-OK result is logged by the
@@ -106,8 +111,8 @@ plaintext working off the local machine.
 
 ## 5. What you do not get
 
-- **No database credentials, no DSN, no schema.** Ever. If you need host data,
-  ask for it - see section 6.
+- **No database credentials, no DSN, no schema** for the host's data. Ever. A
+  metric plugin gets operator-configured credentials for its own namespace only.
 - **No filesystem contract.** Paths the host gives you are the host's business;
   do not assume a shared filesystem.
 - **No guarantee you are the only instance.** Write nothing to a fixed path.
@@ -122,10 +127,8 @@ directions, so you can dial back to host-served services. Which services exist i
 per subsystem and defined in that subsystem's `.proto`; the auth provider's
 session, provisioning and audit callbacks are the ones that exist today.
 
-A report does **not** use broker query services. It reads through the host's own
-HTTP API, using a short-lived credential the host supplies for that one
-invocation. The host answers under the requesting user's own permissions, so a
-report sees exactly what that user sees.
+A metric plugin uses no broker services: its events arrive on `Consume`, and its
+reports read its own data.
 
 ## 7. Shutting down
 

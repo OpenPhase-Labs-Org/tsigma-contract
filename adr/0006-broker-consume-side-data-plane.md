@@ -99,8 +99,10 @@ within.
 - A host serves one agency; nothing in the contract carries a tenant.
 - No plugin is given credentials to, or the schema of, the host's data. A metric
   plugin holds operator-configured credentials for its own namespace only.
-- A report defines no consume-side broker services, and neither does a method or a
-  metric plugin.
+- Neither a method nor a metric plugin defines consume-side broker services;
+  reports are served by metric plugins
+  ([0025](0025-reports-are-served-by-metric-plugins.md)), so the per-invocation
+  report credential has no user.
   Auth defines session, provisioning and audit callbacks.
 - The broker is `go-plugin`-native ([0002](0002-freeze-wire-protocol.md)).
 - This is the containment that makes the untrusted tier safe

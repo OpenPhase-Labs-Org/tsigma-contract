@@ -2,6 +2,7 @@
 
 - Status: Accepted (provisional minimal)
 - Date: 2026-06-27
+- Amended: 2026-12-03 - the view-model moves to the metric subsystem ([0025](0025-reports-are-served-by-metric-plugins.md))
 
 ## Context
 
@@ -30,8 +31,15 @@ be introduced later without breaking a plugin built against this one. Deferring
 therefore costs a later additive change; guessing early costs a permanent field
 that may be wrong.
 
+## Amendment (2026-12-03): the view-model belongs to metric
+
+Reports are served by metric plugins
+([0025](0025-reports-are-served-by-metric-plugins.md)). `ViewModel` moves unchanged
+to `tsigma.metric.v1`, returned by `MetricService.Generate`; the decision stands.
+
 ## Consequences
 
-- `ViewModel` stays minimal; enrichment is deferred and additive.
+- `ViewModel` lives in `tsigma.metric.v1` and stays minimal; enrichment is deferred and additive.
 - Confirmed for now; may change.
-- Related: [0008](0008-wire-types-arrow-protobuf.md).
+- Related: [0008](0008-wire-types-arrow-protobuf.md),
+  [0025](0025-reports-are-served-by-metric-plugins.md).

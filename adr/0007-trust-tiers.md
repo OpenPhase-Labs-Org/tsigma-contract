@@ -7,8 +7,8 @@
   ([0006](0006-broker-consume-side-data-plane.md))
 - Amended: 2026-11-13 - a method is contained by what the host hands it, not by
   broker services ([0020](0020-poller-and-decoder-are-one-component.md))
-- Amended: 2026-12-03 - the metric plugin's tier is open; a metric module is
-  contained by the browser ([0023](0023-metric-plugins-own-their-data-and-are-fed-committed-batches.md),
+- Amended: 2026-12-03 - a metric plugin is contained by owning only its own
+  namespace; a metric module is contained by the browser ([0023](0023-metric-plugins-own-their-data-and-are-fed-committed-batches.md),
   [0024](0024-metric-modules-are-webassembly-for-the-browser.md))
 
 ## Context
@@ -62,10 +62,13 @@ database.
 ## Amendment (2026-12-03): metric plugins and metric modules
 
 A **metric plugin** ([0023](0023-metric-plugins-own-their-data-and-are-fed-committed-batches.md))
-receives every committed event it asks for and writes its own namespace with
+receives the committed events it declared and writes its own namespace with
 operator-configured credentials. It cannot reach the host's data in the database or
-assert identity, so it is not a trust root as auth and storage are; but it sees all
-of the agency's events, not one request's. Which tier it belongs to is **open**.
+assert identity, so it is not a trust root as auth and storage are. It is contained
+by what it owns: a defect or a malicious plugin can damage only its own namespace,
+and needs no gate beyond the operator installing it. Reports are served by metric
+plugins ([0025](0025-reports-are-served-by-metric-plugins.md)), so the report entry
+in the untrusted tier above has no subsystem behind it.
 
 A **metric module** ([0024](0024-metric-modules-are-webassembly-for-the-browser.md))
 runs in the browser's sandbox with only the events and parameters it is given, and
@@ -78,9 +81,11 @@ is untrusted-vendor-OK.
   their own merits, not trust controls).
 - The privileged tier needs a host-side registration gate **by mechanism, not by
   "should"** - the mechanism is open ([0016](0016-privileged-tier-enforcement.md)).
-- A metric module is untrusted-vendor-OK; a metric plugin's tier is open.
+- A metric module is untrusted-vendor-OK; a metric plugin, and the reports it
+  serves, is contained by owning only its own namespace.
 - Related: [0006](0006-broker-consume-side-data-plane.md),
   [0016](0016-privileged-tier-enforcement.md),
   [0020](0020-poller-and-decoder-are-one-component.md),
   [0023](0023-metric-plugins-own-their-data-and-are-fed-committed-batches.md),
-  [0024](0024-metric-modules-are-webassembly-for-the-browser.md).
+  [0024](0024-metric-modules-are-webassembly-for-the-browser.md),
+  [0025](0025-reports-are-served-by-metric-plugins.md).

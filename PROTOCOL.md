@@ -75,7 +75,7 @@ The single host<->plugin connection carries a **`GRPCBroker`** that can broker
 **consume-side** of every subsystem contract:
 
 - **Implement-side:** the host calls the plugin (e.g. `Method.Poll`,
-  `Report.Generate`).
+  `Metric.Generate`).
 - **Consume-side:** the plugin dials **back** to **host-served** broker services
   (e.g. the auth provider's session and audit callbacks) over the same
   connection.
@@ -91,10 +91,9 @@ Broker service definitions live **per subsystem**, defined only where a subsyste
 needs them. A method uses none: it receives its endpoints, sink and high-water
 marks in the request and returns its new marks in the result (ADR-0022).
 
-A **report** does not use broker query services. It reads through the host's own
-API under a short-lived credential the host supplies for one invocation, so the
-host answers under the requesting user's own permissions rather than serving a
-parallel data path that bypasses them (see ADR-0006, amended).
+A **metric plugin** uses no broker services either. It is fed the committed
+events it declared, keeps what it derives in its own namespace, and serves its
+reports from there (ADR-0023, ADR-0025).
 
 ## 5. Version negotiation (per-subsystem)
 
@@ -107,11 +106,11 @@ multi-vendor ecosystem must not gate every vendor's plugins on one global number
   envelope only (handshake / health / controller / broker), not any subsystem's
   payload.
 - **Per-subsystem contract version.** Each subsystem `.proto` is independently
-  versioned (`tsigma.method.v1`, `tsigma.report.v1`, ...). A plugin declares **at
+  versioned (`tsigma.method.v1`, `tsigma.metric.v1`, ...). A plugin declares **at
   registration** which subsystem contracts and versions it implements (via the
   plugin-set registration metadata / `Describe`); the host accepts each subsystem
   at a version it supports and rejects only the mismatched ones. A breaking
-  `method/v2` therefore does **not** invalidate anyone's `report` plugins.
+  `method/v2` therefore does **not** invalidate anyone's `metric` plugins.
 
 Within a subsystem major, message evolution is additive (proto rules: add fields,
 never renumber or repurpose a tag), so a newer host loads an older plugin and vice
@@ -138,13 +137,14 @@ uses streaming RPCs accordingly.
 The boundary (this protocol) is identical for every subsystem. The **trust
 posture** is not (each `.proto` preamble in `proto/` states its own):
 
-- **Untrusted-vendor-OK:** method (poller/listener, with its decoder), report,
+- **Untrusted-vendor-OK:** method (poller/listener, with its decoder) and
   notification. Contained by host-mediated data access (crash-isolated process +
   no DB credentials): a method reaches only what its request hands it - its
-  endpoints, its sink, its high-water marks - and a
-  report reads only through the host API under the short-lived per-invocation
-  credential described in section 4. An arbitrary vendor binary is therefore safe
-  to load.
+  endpoints, its sink, its high-water marks. An arbitrary vendor binary is
+  therefore safe to load.
+- **Contained by what it owns:** metric. A metric plugin, and the reports it
+  serves, reaches only the events it declared and its own namespace (ADR-0007,
+  amended).
 - **Privileged - first-party or DOT-sanctioned only:** auth and storage. These are
   trust *roots* mediation cannot contain (auth **asserts identity**; storage
   **holds the data**).

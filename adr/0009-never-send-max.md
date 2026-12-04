@@ -38,5 +38,5 @@ connection for ingestion. What remains on it is structured protobuf.
 
 - `MethodService.Poll` server-streams one result per endpoint, so its response
   never grows with the endpoint list.
-- Report `Generate` server-streams Arrow batches.
+- Metric `Generate` server-streams a report's rows as Arrow batches.
 - Related: [0008](0008-wire-types-arrow-protobuf.md), [0021](0021-method-publishes-to-the-sink-it-is-given.md).

@@ -17,10 +17,15 @@ what one request hands it and writes nothing but a reply.
 
 ## Decision
 
-A sixth wire subsystem, `metric`, in `proto/tsigma/metric/v1/`.
+A wire subsystem, `metric`, in `proto/tsigma/metric/v1/`.
 
-- **Fed committed batches.** After each commit, the host streams the committed batch
-  to every metric plugin as Arrow record batches (TYPES.md, "Committed events"). The
+- **Declares what it gets.** A plugin declares at `Describe` the events it needs:
+  each as an event code, optionally narrowed to specific parameters of that code,
+  such as particular detector channels. The host sends it those events and no
+  others.
+- **Fed committed batches.** After each commit, the host streams the committed
+  events each plugin declared, as Arrow record batches (TYPES.md, "Committed
+  events"). The
   plugin acknowledges a position once it has written what it derived from the batch;
   the host keeps each plugin's position and resumes from it.
 - **Never holds up ingest.** The host stores events whether or not a metric plugin
@@ -33,8 +38,10 @@ A sixth wire subsystem, `metric`, in `proto/tsigma/metric/v1/`.
 - **Learns what changed from what it is fed.** A batch names every signal and time
   it touched, so a plugin recomputes only what changed, late events included, with
   no watermark or reconcile.
-- **Runs where the deployment puts it:** as a child process of the host, or as its
-  own server the host streams to.
+- **Serves its reports.** A plugin declares the reports read from its data and
+  answers `Generate` for them ([0025](0025-reports-are-served-by-metric-plugins.md)).
+- **Always running,** where the deployment puts it: as a child process of the host,
+  or as its own server the host streams to and calls.
 
 ## Rationale
 
@@ -53,10 +60,11 @@ A sixth wire subsystem, `metric`, in `proto/tsigma/metric/v1/`.
   the one subsystem whose plugin writes a database, and it writes only its own
   (0006).
 - Committed events cross the plugin connection, which TYPES.md now describes.
-- Open: the trust tier of a metric plugin. It receives every committed event and
-  writes its own namespace, but cannot reach the host's data in the database or
-  assert identity (0007).
+- A metric plugin is contained by what it owns: credentials for its own namespace
+  only, the events it declared, no access to the host's data in the database, and no
+  way to assert identity (0007).
 - Related: [0003](0003-per-subsystem-contract-set.md),
   [0006](0006-broker-consume-side-data-plane.md), [0007](0007-trust-tiers.md),
   [0008](0008-wire-types-arrow-protobuf.md), [0009](0009-never-send-max.md),
-  [0024](0024-metric-modules-are-webassembly-for-the-browser.md).
+  [0024](0024-metric-modules-are-webassembly-for-the-browser.md),
+  [0025](0025-reports-are-served-by-metric-plugins.md).

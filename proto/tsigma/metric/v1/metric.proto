@@ -1,15 +1,19 @@
 // Copyright (c) 2026 OpenPhase Labs, LLC
 // SPDX-License-Identifier: MPL-2.0
 
-// TSIGMA Contract - Metric subsystem (aggregations and rollups on the server).
+// TSIGMA Contract - Metric subsystem (derived data and the reports served from it).
 //
 // A metric plugin builds derived data -- aggregations, rollups, a metrics
-// platform's tables -- from events as the host stores them (ADR-0023). After
-// each commit the host streams the committed batch to every metric plugin as
-// Arrow record batches (TYPES.md, "Committed events"). The plugin writes what it
-// derives to its OWN tables, in its own namespace, with database credentials the
-// operator configures for it; the host never gives a plugin access to the
-// host's data in the database.
+// platform's tables -- from events as the host stores them, and serves the
+// reports read from that data (ADR-0023, ADR-0025). A plugin runs continuously:
+// it is fed while it runs, and the host calls it for a report whenever one is
+// requested or scheduled.
+//
+// FED: after each commit the host streams the committed events the plugin
+// declared to it, as Arrow record batches (TYPES.md, "Committed events"). The
+// plugin writes what it derives to its OWN tables, in its own namespace, with
+// database credentials the operator configures for it; the host never gives a
+// plugin access to the host's data in the database.
 //
 // POSITION: the host keeps each plugin's position. The plugin acknowledges a
 // batch only after it has durably written what it derived from it; on
@@ -20,12 +24,26 @@
 // INGEST NEVER WAITS: the host stores events whether or not a plugin is keeping
 // up. A slow or stopped plugin falls behind and catches up from its position.
 //
+// REPORTS: a plugin describes the reports it serves, each with its parameter
+// schema. Generate runs one report, for one signal or many and any time range,
+// from the plugin's own data, and returns a STRUCTURED VIEW-MODEL (protobuf)
+// followed by server-streamed Apache Arrow record batches of rows. The host
+// decides who may run which report before calling Generate.
+//
+// CRITICAL substrate tell (see TYPES.md "Report view-models"):
+//   A report NEVER returns a host-native table object on the wire.
+//   Small/structured result -> protobuf view-model. Bulk rows -> Apache Arrow
+//   record batches, server-streamed (a large result is a SEQUENCE of bounded
+//   batches, never one max-sized blob - see PROTOCOL.md "Message size
+//   invariant").
+//
 // Browser-side metric modules are WebAssembly and are not part of this service
 // (ADR-0024).
 //
 // Wire types (see TYPES.md):
 //   - committed events -> Apache Arrow record batches (bytes, IPC stream)
-//   - describe, control, acknowledgements -> protobuf
+//   - report rows -> Apache Arrow record batches, server-streamed
+//   - describe, report view-models, control, acknowledgements -> protobuf
 //
 // Per-subsystem versioning: v1, independently versioned from the other
 // subsystems (PROTOCOL.md section 5). Self-contained; depends only on
@@ -35,6 +53,7 @@ syntax = "proto3";
 
 package tsigma.metric.v1;
 
+import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/OpenPhase-Labs/tsigma-contract/gen/go/tsigma/metric/v1;metricv1";
@@ -45,8 +64,9 @@ option go_package = "github.com/OpenPhase-Labs/tsigma-contract/gen/go/tsigma/met
 
 // MetricService is implemented by a metric plugin and called by the host.
 service MetricService {
-  // Describe returns the plugin's identity and what it consumes, so the host
-  // can register it and send it only the events it needs.
+  // Describe returns the plugin's identity, the events it declares, and the
+  // reports it serves, so the host can register it, send it exactly those
+  // events, and publish its reports.
   rpc Describe(DescribeRequest) returns (DescribeResponse);
 
   // HealthCheck reports the plugin's domain readiness, distinct from the
@@ -60,6 +80,12 @@ service MetricService {
   // The host keeps the acknowledged position. Either side may end the stream;
   // the host reconnects and resumes after the last acknowledged batch.
   rpc Consume(stream ConsumeRequest) returns (stream ConsumeResponse);
+
+  // Generate runs one of the plugin's reports for validated params and returns
+  // a structured view-model, followed by Arrow record batches of rows. The
+  // host calls it when a report is requested or a scheduled run is due; the
+  // plugin answers from its own data.
+  rpc Generate(GenerateRequest) returns (stream GenerateResponse);
 }
 
 // DeviceScope is which kind of events a plugin consumes: controller events
@@ -79,9 +105,23 @@ message DescribeResponse {
   // derived table can be traced to the build that wrote it.
   string version = 3;
   repeated DeviceScope scopes = 4;
-  // Event codes the plugin needs. Empty = every code. The host may send only
-  // these; a plugin must not rely on receiving codes it did not ask for.
-  repeated uint32 event_codes = 5;
+  // The events the plugin needs. The host sends exactly these and no others.
+  // Empty = every event.
+  repeated EventSelector events = 6;
+  // The reports this plugin serves. Empty = it serves none.
+  repeated Report reports = 7;
+
+  reserved 5;
+  reserved "event_codes";
+}
+
+// EventSelector selects events by code, optionally narrowed to specific
+// parameters of that code -- for example code 82 (detector on) for detector
+// channels 1-4 only.
+message EventSelector {
+  uint32 code = 1;
+  // The parameters wanted for this code. Empty = every parameter.
+  repeated uint32 params = 2;
 }
 
 message HealthCheckRequest {}
@@ -136,4 +176,122 @@ message ConsumeResponse {
 // batches up to and including this position.
 message Ack {
   string position = 1;
+}
+
+// ===========================================================================
+// Reports
+// ===========================================================================
+
+// Report describes one report a plugin serves.
+message Report {
+  string name = 1;                      // unique within the plugin, e.g. "approach-delay"
+  string description = 2;
+  ReportCategory category = 3;
+  EstimatedTime estimated_time = 4;
+  bool supports_export = 5;
+  repeated string export_formats = 6;   // default ["csv","json"]; e.g. add "ndjson"
+
+  // Parameter schema for this report, which the host publishes on its API and
+  // validates required keys against before Generate. Tunable defaults declared
+  // here feed the host's default resolution: per-request value, then
+  // operator-configured default, then the plugin's own default.
+  repeated ParamField params = 7;
+}
+
+// ReportCategory is a report's cost class, declared at Describe so a host can
+// route and schedule it without running it first.
+enum ReportCategory {
+  REPORT_CATEGORY_UNSPECIFIED = 0;
+  REPORT_CATEGORY_DASHBOARD = 1;  // aggregates only, sub-100ms
+  REPORT_CATEGORY_STANDARD = 2;   // aggregates + light events, < 2s
+  REPORT_CATEGORY_DETAILED = 3;   // heavy queries, async
+}
+
+// EstimatedTime is a report's own declaration of how long it expects to run,
+// used for scheduling and for choosing a synchronous or deferred invocation.
+enum EstimatedTime {
+  ESTIMATED_TIME_UNSPECIFIED = 0;
+  ESTIMATED_TIME_FAST = 1;
+  ESTIMATED_TIME_MEDIUM = 2;
+  ESTIMATED_TIME_SLOW = 3;
+}
+
+// ParamField describes one report parameter. The plugin owns its typed params
+// representation internally and validates fully on its own side; this is only
+// the host-facing description used to publish the schema and to reject a
+// request missing a required field.
+message ParamField {
+  string name = 1;            // e.g. "signal_ids", "start", "phase_number"
+  ParamType type = 2;
+  bool required = 3;
+  string description = 4;
+  // Optional operator-configurable default. Absent => code-level default inside
+  // the plugin. google.protobuf.Value carries the default in its natural JSON
+  // type.
+  google.protobuf.Value default = 5;
+  // For enumerated params (e.g. bin_size in {"15min","hour","day"}).
+  repeated string enum_values = 6;
+}
+
+enum ParamType {
+  PARAM_TYPE_UNSPECIFIED = 0;
+  PARAM_TYPE_STRING = 1;
+  PARAM_TYPE_INT = 2;
+  PARAM_TYPE_FLOAT = 3;
+  PARAM_TYPE_BOOL = 4;
+  PARAM_TYPE_DATETIME = 5;  // ISO-8601 string on the wire; host/plugin parse to instant
+}
+
+message GenerateRequest {
+  // The report to run: a Report.name from this plugin's Describe.
+  string report = 1;
+
+  // Validated params as a JSON-shaped struct. The host has already checked
+  // required keys against Report.params; the plugin decodes this into its own
+  // typed representation and runs full validation.
+  google.protobuf.Struct params = 2;
+
+  // Requested export format, when this Generate serves an export or a
+  // scheduled run that produces a document ("csv" | "json" | "ndjson").
+  // Empty => an interactive run. The host does the serialization from the
+  // view-model + Arrow rows; this only lets a plugin reject a format it does
+  // not support.
+  string export_format = 3;
+}
+
+// GenerateResponse is one item in the output stream: exactly one ViewModel
+// first, then zero or more Arrow record batches of rows. A small result (a
+// dashboard tile, summary KPIs) emits only the ViewModel.
+//
+// The header carries only what a host needs to render a table ({columns,
+// empty, status}); it may be enriched additively later (ADR-0018).
+message GenerateResponse {
+  oneof payload {
+    // The structured result header, sent exactly once, first.
+    ViewModel view_model = 1;
+
+    // One Apache Arrow record batch of result rows. The Arrow schema matches
+    // ViewModel.columns. Sent zero or more times after the ViewModel. Each
+    // batch stays well under the gRPC cap.
+    bytes rows_arrow_ipc = 2;
+  }
+}
+
+// ViewModel is the structured, host-renderable header of a report's result -
+// never a host-native table object on the wire.
+message ViewModel {
+  // Ordered result column names; the accompanying Arrow batches carry these
+  // same columns with their typed schema. A report that produced no rows STILL
+  // declares its columns, so a host can render an empty table with correct
+  // headers.
+  repeated string columns = 1;
+
+  // True when the report produced zero rows. An empty result is a valid,
+  // successful result, not a failure.
+  bool empty = 2;
+
+  // Optional override HTTP status for this SUCCESSFUL run. 0 => default (200).
+  // It exists for the gating report: one that completes correctly and whose
+  // answer is "this signal is not eligible for the downstream analysis".
+  int32 preferred_http_status = 3;
 }
