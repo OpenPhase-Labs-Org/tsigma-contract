@@ -56,8 +56,9 @@ host stored them, streamed after each commit as an Arrow IPC stream inside
 | `sequence` | nullable uint64 | The intersection's event sequence; null when the producer gave none. |
 | `time_flag` | nullable utf8 | Set when the host flagged the event's time; null otherwise. |
 
-A plugin keys idempotent writes on `(signal_id, sequence)` where `sequence` is
-present, since it may see a batch more than once.
+A plugin keys idempotent writes on all of `(signal_id, sequence, event_time,
+event_code, event_param)`, since it may see a batch more than once. `sequence`
+alone is not the key. A null `sequence` matches a null `sequence`.
 
 The same schema is the input of a browser-side metric module (ADR-0024), so a
 calculation shared by a plugin and a module reads one shape.
