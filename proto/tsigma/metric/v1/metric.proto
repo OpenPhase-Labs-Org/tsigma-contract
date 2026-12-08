@@ -3,6 +3,12 @@
 
 // TSIGMA Contract - Metric subsystem (derived data and the reports served from it).
 //
+// [DESIGN-CHECK: connection model. This service is written with the host
+// calling the plugin. Under PROTOCOL.md every plugin dials the host and the
+// host serves each subsystem's service (ADR-0026), so this service is still to
+// be written to that model: whether the metric plugin keeps one long-lived
+// stream or holds a stream plus ordinary calls is open. Do not pick.]
+//
 // A metric plugin builds derived data -- aggregations, rollups, a metrics
 // platform's tables -- from events as the host stores them, and serves the
 // reports read from that data (ADR-0023, ADR-0025). A plugin runs continuously:
@@ -70,7 +76,7 @@ service MetricService {
   rpc Describe(DescribeRequest) returns (DescribeResponse);
 
   // HealthCheck reports the plugin's domain readiness, distinct from the
-  // envelope grpc.health.v1.Health liveness (PROTOCOL.md section 2): for
+  // liveness of its connection (PROTOCOL.md section 3): for
   // example, whether it can reach its own database.
   rpc HealthCheck(HealthCheckRequest) returns (HealthCheckResponse);
 

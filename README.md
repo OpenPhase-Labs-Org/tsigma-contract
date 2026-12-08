@@ -25,12 +25,12 @@ organisation's build. The ecosystem does not fragment when someone forks.
 
 | Piece | File(s) | Purpose |
 |-------|---------|---------|
-| Plugin wire protocol (frozen) | [`PROTOCOL.md`](PROTOCOL.md) | handshake, health, lifecycle, bidirectional broker - pinned to TSIGMA's own version, not "whatever go-plugin ships" |
+| Plugin wire protocol (draft) | [`PROTOCOL.md`](PROTOCOL.md) | every plugin dials the host; host-started or operator-started is a deployment choice (ADR-0026) - address and token, authentication, liveness, shutdown, versions |
 | Wire-type conventions | [`TYPES.md`](TYPES.md) | Apache Arrow IPC for bulk/tabular; protobuf for structured/small; no language-native serialization on the wire |
 | Per-subsystem service contracts | [`proto/`](proto/) | one `.proto` package per **wire** plugin subsystem: method, auth, notify, storage, metric (five). A metric plugin also serves the reports read from its data. Validation is core to the host - see below. |
 | Metric modules | [`adr/0024`](adr/0024-metric-modules-are-webassembly-for-the-browser.md) | browser-side metrics are WebAssembly modules, not a wire subsystem: events in and points out as Arrow IPC |
 | Sensor payloads | [`proto/tsigma/sensor/v1/`](proto/tsigma/sensor/v1/) | bus payloads for roadside sensors, not a service: `SpeedEventBatch` carries per-vehicle speeds as observed |
-| Version pins | [`VERSION`](VERSION) | contract SemVer + the pinned integer plugin-protocol version |
+| Version | [`VERSION`](VERSION) | the contract's SemVer |
 
 **Validation is core, not a wire subsystem.** The poison-aware validation/integrity
 spine (the post-ingest layer pipeline and the ingest-time integrity program) is
@@ -46,9 +46,9 @@ Hosts and plugins **codegen from this artifact**; none keeps a private copy.
 
 Generate service stubs with whatever protobuf/gRPC codegen your language provides
 (`protoc-gen-go` / `protoc-gen-go-grpc`, `grpcio-tools`, and their equivalents
-elsewhere). The frozen wire protocol is then satisfied either **natively**, by
-building on the HashiCorp `go-plugin` library, or by a small shim that speaks the
-same handshake, health, lifecycle and broker behavior over your own gRPC stack.
+elsewhere). A host serves the generated services; a plugin dials the host as a
+gRPC client of them ([`PROTOCOL.md`](PROTOCOL.md)). No helper library is needed on
+either side.
 
 Interoperability is enforced **by construction** (one source, many codegens), not
 by vigilance.
@@ -69,15 +69,12 @@ by rule - add fields, never renumber or repurpose a tag - and that rule is worth
 no more than the check that enforces it. Run all three before proposing a change
 to any `.proto`.
 
-The vendored `go-plugin` protos are excluded from lint: they are byte-for-byte
-upstream copies, not ours to restyle.
-
 ## A vendor plugin
 
-A vendor implements one subsystem contract (or several - a binary may serve more
-than one), builds against the published stubs in any gRPC-capable language, and
-ships a single executable. The host discovers it, handshakes over the frozen wire
-protocol, and registers it.
+A vendor implements one subsystem contract (or several - a binary may implement
+more than one), builds against the published stubs in any gRPC-capable language,
+and ships it. The plugin dials the host with the token the operator issued it;
+whether the operator or the host starts its process is a deployment choice.
 
 **Start with [`AUTHORING.md`](AUTHORING.md)** - what you build, in the order you
 build it. [`PROTOCOL.md`](PROTOCOL.md) is the envelope spec, [`TYPES.md`](TYPES.md)
@@ -88,19 +85,19 @@ RPCs themselves.
 
 - The **contract** carries its own SemVer (see `VERSION`). Message evolution
   follows proto rules: add fields, never renumber or repurpose a tag.
-- The **plugin wire protocol** carries a pinned integer version, frozen here
-  independently of `go-plugin` upstream. If `go-plugin` ever changes its
-  handshake/broker behavior, each host pins/shims to keep conforming to **this**
-  spec - the spec is the authority, the library is not.
+- Each **subsystem** is versioned by its `.proto` package (ADR-0004). The plugin
+  wire protocol ([`PROTOCOL.md`](PROTOCOL.md)) carries no version of its own.
 - This artifact lives as its **own standalone repository**, separate from any
   host's codebase, and is **published** under MPL-2.0 by OpenPhase-Labs.
 
 ## Status
 
-**DRAFT.** The governance, the frozen base protocol, the wire-type conventions,
+**DRAFT.** The governance, the plugin wire protocol, the wire-type conventions,
 all **five wire subsystem contracts** (`method`, `notify`, `auth`, `storage`,
-`metric`), and the **25 contract ADRs** ([`adr/`](adr/)) are authored,
-and the `.proto` set builds and lints clean (ADR-0019).
+`metric`), and the **27 contract ADRs** ([`adr/`](adr/)) are authored,
+and the `.proto` set builds and lints clean (ADR-0019). `method` is written to the
+plugin wire protocol; `notify`, `auth`, `storage` and `metric` are still to be
+written to it (ADR-0026).
 
 It stays draft until a TSIGMA host implements it. A contract is proven by a host
 built against it, not by the completeness of its own documents - so the version
@@ -111,7 +108,8 @@ change is still legitimate. The checks above exist to make breakage
 Open items are flagged in-file: the privileged-tier enforcement mechanism
 (ADR-0016), the auth login-flow transport's final shape (ADR-0017, leaning shape
 a), release mechanics - publishing, tagging, CI (ADR-0019), the open
-`[DESIGN-CHECK]`s in `method.proto` (ADR-0021), and the metric module's export
+`[DESIGN-CHECK]`s in `method.proto` (ADR-0021, ADR-0027) and `PROTOCOL.md`
+(ADR-0026), and the metric module's export
 names and memory conventions (ADR-0024).
 
 ## License
@@ -119,7 +117,3 @@ names and memory conventions (ADR-0024).
 Copyright (c) 2026 OpenPhase Labs, LLC.
 
 Licensed under the Mozilla Public License, Version 2.0. See [`LICENSE`](LICENSE).
-
-The `go-plugin` protos under [`proto/vendor/go-plugin/`](proto/vendor/go-plugin/)
-are byte-for-byte upstream copies, also MPL-2.0, and retain their own copyright
-notices - see [`PIN.md`](proto/vendor/go-plugin/PIN.md).

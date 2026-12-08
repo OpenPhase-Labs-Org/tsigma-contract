@@ -122,8 +122,8 @@ The wire boundary is uniform; the trust posture is not
 
 The prose is normative here, not decoration.
 
-- [`PROTOCOL.md`](PROTOCOL.md) — the envelope: handshake, health, lifecycle,
-  broker
+- [`PROTOCOL.md`](PROTOCOL.md) — the envelope: connecting, authentication,
+  liveness, shutdown, versions
 - [`TYPES.md`](TYPES.md) — the payloads: Arrow schemas, presence and nullability
 - [`AUTHORING.md`](AUTHORING.md) — the plugin author's sequence
 - [`adr/README.md`](adr/README.md) — the decision index
@@ -133,16 +133,6 @@ change**. A document describing the previous shape is worse than no document,
 because it is believed. If you add or amend an ADR, add its row to the index —
 and an index that lists a record that does not exist, or omits one that does, is
 its own defect.
-
----
-
-## The vendored protos are not ours
-
-[`proto/vendor/go-plugin/`](proto/vendor/go-plugin/) holds byte-for-byte
-upstream copies, pinned ([0002](adr/0002-freeze-wire-protocol.md)). Do not edit
-them, do not restyle them, and do not bring them into lint. They are excluded in
-`buf.yaml` deliberately. If they need to move, that is a pin change with its own
-justification — see [`PIN.md`](proto/vendor/go-plugin/PIN.md).
 
 ---
 

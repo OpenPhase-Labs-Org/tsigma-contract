@@ -1,189 +1,201 @@
 # Writing a plugin
 
-What a plugin author builds, in order. `PROTOCOL.md` specifies the envelope and
+What a plugin author builds, in order. `PROTOCOL.md` specifies the connection and
 `TYPES.md` the payloads; this assembles both into the sequence you implement.
 
-A plugin is **one executable** that serves gRPC. Any language with a gRPC and an
-Arrow library will do. You are not required to use a helper library from anyone -
-generate stubs from the `.proto` files in this repository and implement the
-services below.
+A plugin is a **gRPC client of the host**. It dials the host, authenticates with a
+token, and calls its subsystem's service, which the host serves. Any language with
+a gRPC library will do (and an Arrow library, if your subsystem moves rows). You
+are not required to use a helper library from anyone: generate stubs from the
+`.proto` files in this repository and call the services below.
 
-## 1. Startup sequence
+`method` is the subsystem written to this model so far. `notify`, `auth`, `storage`
+and `metric` are still to be written to it; each `.proto` says so in a
+`[DESIGN-CHECK]` at its top.
 
-Your executable does these five things, in this order, before it is useful:
+## 1. Starting and connecting
 
-1. **Check the magic cookie.** Read env `TSIGMA_PLUGIN_MAGIC`. If it is not
-   `tsigma-plugin-v1`, write a line to stderr and exit non-zero. This stops a
-   plugin being run as an ordinary program and an ordinary program being loaded
-   as a plugin. It is a guard, not a secret.
-2. **Bind a listener** on `127.0.0.1:0` (or a unix socket) and note the address
-   the OS gave you.
-3. **Start the gRPC server** with every service in section 2 registered.
-4. **Print the handshake line to stdout, then flush**:
-   `1|1|tcp|127.0.0.1:PORT|grpc`
-   Fields are `CORE|APP|NETWORK|ADDRESS|PROTOCOL`. `CORE` is `1`. `APP` is the
-   plugin wire-protocol version, currently `1`. `NETWORK` is `tcp` or `unix`.
-   `PROTOCOL` is `grpc`. One line, no leading whitespace, flushed - a host that
-   does not see it before its timeout kills you.
-5. **Serve until shut down.** Do not exit after the handshake unless you are a
-   cron-model plugin, which runs once and exits.
+1. **Get the host's address and your token.** If the operator starts you, both come
+   from your own configuration. If the host starts you, both are in your
+   environment (the variable names are a `[DESIGN-CHECK]` in PROTOCOL.md section 1).
+2. **Dial the host** with gRPC over HTTP/2. Use TLS when the host is not on your own
+   machine (section 4 below). You open no listening port.
+3. **Send your token on every call**, in the call metadata:
+   `authorization: Bearer <token>`.
+4. **Open your subsystem's stream** and keep it open. It is your liveness: the host
+   knows you are there while it is open.
+5. **Reconnect with backoff** when the stream drops. Keep working from what you
+   last had while you are disconnected, if your subsystem allows it (a method does).
 
-Anything else you write to stdout or stderr is drained by the host and logged;
-it will not wedge you, but the FIRST line of stdout must be the handshake.
+If the host refuses you:
 
-## 2. Services you must serve
+- `UNAUTHENTICATED`: the token is missing or unknown. Fix the configuration;
+  retrying will not help.
+- `PERMISSION_DENIED`: the token is known but may not act as this subsystem (or,
+  for a method, is bound to no device type).
+- `UNIMPLEMENTED`: the host does not serve the subsystem version you call
+  (PROTOCOL.md section 5).
 
-Three, whatever your subsystem:
+## 2. Who you are
 
-| Service | Where it is defined | Why |
-|---|---|---|
-| your subsystem service | `proto/tsigma/<subsystem>/v1/` | the work |
-| `grpc.health.v1.Health` | standard gRPC health proto | the host polls it; unhealthy or unreachable means unavailable |
-| `plugin.GRPCController` | `proto/vendor/go-plugin/grpc_controller.proto` | graceful shutdown; without it the host kills your process |
+Your identity comes from your token, never from anything you send. The operator
+issues the token, and it says which subsystem you may call and, for a method, which
+device type you serve. The host assigns a method only devices of that type.
 
-`grpc.health.v1` is not vendored here - take it from your gRPC distribution.
+What you send in a message (a method's `Hello`, for example) describes you to
+operators and logs. It does not change what you are allowed to do.
 
 ## 3. Your subsystem
 
-Implement the RPCs in your subsystem's `.proto`. Every subsystem has a
-`Describe` that the host calls once at registration; what it returns is how the
-host knows what you can do.
+**Method** (poller, listener, or directory watcher, with its decoder) -
+`proto/tsigma/method/v1/method.proto`
 
-**Method** (poller / listener, and its decoder) - `proto/tsigma/method/v1/method.proto`
-- `Describe`, `HealthCheck`, then `Poll` for a scheduled fetch or `Listen` for a
-  long-lived receiver, per your `execution_mode`.
-- You collect **and** decode one controller format. Each request hands you
-  your endpoints (with decrypted config, `source_timezone` and last high-water
-  mark) and a `Sink`. You publish decoded events to the sink and return each
-  endpoint's new high-water mark.
+One `Connect` stream carries everything.
 
-**Metric** (derived data and its reports) - `proto/tsigma/metric/v1/metric.proto`
-- `Describe`, `HealthCheck`, `Consume` and `Generate`. You run continuously.
-- `Describe` declares the events you need and the reports you serve.
-- On `Consume` the host streams the committed events you declared. Write what you
-  derive to your own namespace, then `Ack` the position. Make writes idempotent:
-  you may see a batch twice.
-- `Generate` runs one of your reports from your own data: exactly one
-  `ViewModel` first, then zero or more Arrow batches of rows.
+- **You send `Hello` first:** your name, execution mode, description and build
+  version, and any marks you collected but could not report while you were
+  disconnected (`held_marks`).
+- **The host sends one `FullAssignment`:** your endpoints and the `Sink` you
+  publish to (no sink means collect nothing), plus `listener_config` if you are a
+  listener or watcher. Each `Endpoint` carries its complete config (its device
+  type's defaults with the device's own settings on top, credentials already
+  decrypted), its `source_timezone`, its last `high_water_mark`, and for a polling
+  method its `poll_interval` and `poll_timeout`.
+- **Then `AssignmentChange`** whenever your assignment changes: endpoints
+  `upserted` or `removed`. An upserted endpoint replaces what you had for it, mark
+  included.
+- **You schedule your own work.** A polling method collects each endpoint every
+  `poll_interval` on its own clock. A listener or watcher keeps its receiver open
+  for its assigned endpoints.
+- **After each collection** you send a `MarkReport` once the sink has acknowledged
+  the events, or a `CollectFailure` if the collection failed.
+- **`MarkRejected`** means the host did not apply a report. Reset that endpoint's
+  mark to the host's last one and carry on; the stream stays open.
 
-**Notify** - `proto/tsigma/notify/v1/notify.proto`
-- `Describe` and `Send`. `Send` is advisory: a non-OK result is logged by the
-  host and never blocks ingestion.
+**Notify, auth, storage, metric.** Still to be written to this model. Their
+`.proto` files describe what each subsystem does; how it holds its connection to
+the host is open.
 
-## 4. Payload rules that are easy to get wrong
+## 4. Transport security
 
-- **Publish UTC.** Convert every event time with the endpoint's
-  `source_timezone` before publishing. The host resolved that zone; do not
-  guess one, and do not publish controller-local time.
-- **Publish where you are told.** Decoded events go to the request's `Sink`,
-  never back up the `Poll` or `Listen` stream. If the sink is a kind your build
-  does not know, fail the request rather than sending the events elsewhere.
-- **Never drop what you cannot decode.** Bytes that will not decode are
-  published as received to the sink's decode-failure path (on JetStream, the
-  decode-failure subject). The host flags them for
-  review; discarding them loses data nobody can recover.
-- **Advance a mark only past what was acknowledged.** The high-water mark you
-  return covers only events the sink accepted. On an error, return the furthest
-  acknowledged point - possibly the mark you were given.
-- **Keep nothing.** Your marks live with the host. Do not write them to a file
-  or a database; the next request tells you where to start.
+Whether the connection is encrypted is a property of the deployment.
 
-## 4a. If a host dials you over a network
+- **On the host's own machine**, you may dial loopback in the clear.
+- **Across a network, use TLS.** Your token, and for a method the device
+  credentials in your assignment, travel on this connection. Verify the host's
+  certificate against the CA or certificate your operator gives you.
+- **A self-signed host certificate is normal.** Trusting exactly the one the
+  operator names is stricter than a public bundle.
 
-A plugin launched as a child process listens on loopback and needs no transport
-security - nothing leaves the machine. A plugin an orchestrator runs (systemd,
-k8s) is dialled across a network, and then two things are true: the ingestion
-data crosses a wire, and the broker hands you a callback INTO the host. Serve
-TLS on that listener.
+Whether TLS is required for any non-loopback address, and whether mutual TLS
+replaces or adds to the token, are `[DESIGN-CHECK]`s in PROTOCOL.md section 2. Do
+not rely on plaintext working off the local machine.
 
-- **A self-signed certificate is fine**, and is the normal case. An operator
-  points their host at your certificate, or at the CA that issued it. That
-  trusts exactly one issuer, which is stricter than a public bundle.
-- **Issue it for the name the host will dial** - the service name, usually. If
-  the host dials a pod IP instead, the operator overrides the name their end
-  checks against; the certificate is still verified.
-- **Mutual TLS is worth supporting.** Ask for a client certificate and you can
-  tell whether the thing calling you is the host. On a connection that is about
-  to hand you a data-plane callback, that matters in both directions.
+## 5. Payload rules that are easy to get wrong
 
-A host may refuse to dial a non-loopback address in the clear. Do not rely on
-plaintext working off the local machine.
+These are a method's; they apply to any plugin that publishes events.
 
-## 5. What you do not get
+- **Publish UTC.** Convert every event time with the endpoint's `source_timezone`
+  before publishing. The host resolved that zone; do not guess one, and do not
+  publish controller-local time.
+- **Publish where you are told.** Decoded events go to the `Sink` in your
+  assignment, never up the stream. If the sink is a kind your build does not
+  know, fail the collection rather than sending the events elsewhere.
+- **Never drop what you cannot decode.** Bytes that will not decode are published
+  as received to the sink's decode-failure path (on JetStream, the decode-failure
+  subject). The host flags them for review; discarding them loses data nobody can
+  recover.
+- **Report a mark only past what was acknowledged.** A `MarkReport` covers only
+  events the sink accepted.
+- **Keep marks in memory only.** Between collections, keep the mark your last
+  collection reached and collect next from it. The host's assignment always
+  replaces it. Never write marks to a file or a database: a restarted method
+  starts from the host's marks.
+- **No build version on the wire.** Provenance headers carry the OpenPhase
+  protocol version only, never a software, firmware or build version (ADR-0021).
+  Your build version goes in `Hello`, for logs.
+
+## 6. What you do not get
 
 - **No database credentials, no DSN, no schema** for the host's data. Ever. A
-  metric plugin gets operator-configured credentials for its own namespace only.
-- **No filesystem contract.** Paths the host gives you are the host's business;
-  do not assume a shared filesystem.
+  plugin that keeps data of its own gets operator-configured credentials for its
+  own namespace only.
+- **No filesystem contract.** Do not assume a shared filesystem with the host.
 - **No guarantee you are the only instance.** Write nothing to a fixed path.
 
-## 6. Getting data back from the host
+## 7. Getting data back from the host
 
-Only if your subsystem needs it. A method needs nothing here: everything it
-needs arrives in the request.
+Only if your subsystem needs it. A method needs nothing here: everything it needs
+arrives in its assignment.
 
-The single connection carries a `GRPCBroker` that brokers connections in both
-directions, so you can dial back to host-served services. Which services exist is
-per subsystem and defined in that subsystem's `.proto`; the auth provider's
-session, provisioning and audit callbacks are the ones that exist today.
+A subsystem that reads data through the host calls those host-served services on
+the same connection (PROTOCOL.md "Host data services"). Which exist is defined per
+subsystem in its `.proto`.
 
-A metric plugin uses no broker services: its events arrive on `Consume`, and its
-reports read its own data.
+## 8. Shutting down
 
-## 7. Shutting down
+How the host asks a plugin to finish and stop is a `[DESIGN-CHECK]` in PROTOCOL.md
+section 4. Whatever the signal, a method that stops loses nothing it has reported:
+the host holds every mark and reassigns the method's endpoints after a grace
+period. Report what has been acknowledged before you exit.
 
-Implement `GRPCController.Shutdown`: stop accepting work, finish what is in
-flight, close your listener, exit zero. If you do not exit promptly the host
-kills the process, and anything you had buffered is lost.
+## 9. Declaring yourself to a host
 
-## 8. Declaring yourself to a host
+The operator registers a plugin by issuing its token. That registration is
+host-specific and not part of this contract, but every host needs the same facts:
 
-A host needs to know your name, how to run you, and which subsystems you serve.
-That declaration is host-specific - it is not part of this contract - but every
-host needs the same four facts:
-
-- a name, unique among that host's plugins
-- how you are run: launched as a child process, started on a schedule, or
-  already running under an orchestrator
-- the command to launch you, or the address to dial if you are orchestrated
-- which subsystems you serve
+- a name, unique among that host's plugins;
+- which subsystem it calls and, for a method, which device type it serves;
+- whether the host starts its process (and the command to run) or the operator
+  does.
 
 Check your host's documentation for the format it expects.
 
-## Minimal poller, in pseudocode
+## Minimal polling method, in pseudocode
 
 ```
-if env["TSIGMA_PLUGIN_MAGIC"] != "tsigma-plugin-v1":
-    stderr("magic cookie missing or wrong"); exit(1)
+conn  = grpc_dial(config.host_address, tls = config.tls)
+md    = {"authorization": "Bearer " + config.token}
+held  = []                                  # marks not yet reported
 
-port   = bind("127.0.0.1:0")
-server = grpc_server()
-server.add(MethodService(impl))
-server.add(HealthService())          # grpc.health.v1
-server.add(GRPCControllerService())  # graceful shutdown
-server.start()
+loop forever:
+    stream = MethodService(conn).Connect(metadata = md)
+    stream.send(Hello(name = "acme_http",
+                      execution_mode = EXECUTION_MODE_POLLING,
+                      version = BUILD_VERSION, held_marks = held))
+    held = []
+    a = stream.recv().full_assignment
+    sink = open_sink(a.sink)                 # reject a kind you do not know
+    endpoints = {ep.device_id: ep for ep in a.endpoints}
+    marks = {id: ep.high_water_mark for id, ep in endpoints}   # memory only
 
-stdout("1|1|tcp|127.0.0.1:" + port + "|grpc"); flush()
-server.wait()
-```
+    on message m from stream:
+        if m.assignment_change:
+            for ep in m.assignment_change.upserted:
+                endpoints[ep.device_id] = ep
+                marks[ep.device_id] = ep.high_water_mark
+            for id in m.assignment_change.removed:
+                delete endpoints[id], marks[id]
+        if m.mark_rejected:
+            id = m.mark_rejected.device_id
+            marks[id] = endpoints[id].high_water_mark
 
-`Poll`, in the same shape:
+    every ep.poll_interval, for each ep in endpoints:
+        try:
+            mark = marks[ep.device_id]       # unset on first collection
+            for raw in fetch_since(ep.config, mark, timeout = ep.poll_timeout):
+                events, bad = my_parser(raw)
+                to_utc(events, ep.source_timezone)
+                sink.publish(ep.device_id, events)     # waits for the ack
+                if bad: sink.publish_failure(ep.device_id, bad)
+                mark = advance(mark, raw)              # only after the ack
+            marks[ep.device_id] = mark
+            report(MarkReport(device_id = ep.device_id, mark = mark))
+        except err:
+            report(CollectFailure(device_id = ep.device_id, at = now(),
+                                  reason = str(err)))
 
-```
-sink = open_sink(request.sink)               # reject a kind you do not know
-
-for ep in request.endpoints:
-    mark = ep.high_water_mark                # unset on first collection
-    try:
-        for raw in fetch_since(ep.config, mark):        # your transport
-            events, bad = my_parser(raw)                # your format
-            to_utc(events, ep.source_timezone)
-            sink.publish(ep.device_id, events)          # waits for the ack
-            if bad: sink.publish_failure(ep.device_id, bad)
-            mark = advance(mark, raw)                   # only after the ack
-        send(PollResponse(device_id = ep.device_id, ok = true,
-                        high_water_mark = mark))
-    except err:
-        send(PollResponse(device_id = ep.device_id, ok = false,
-                        error = str(err), high_water_mark = mark))
+    on stream drop:
+        keep collecting; report() adds each MarkReport to `held`
+        reconnect with backoff
 ```

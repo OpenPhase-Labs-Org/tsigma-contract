@@ -3,6 +3,12 @@
 
 // TSIGMA Contract - Storage subsystem.
 //
+// [DESIGN-CHECK: connection model. This service is written with the host
+// calling the plugin. Under PROTOCOL.md every plugin dials the host and the
+// host serves each subsystem's service (ADR-0026), so this service is still to
+// be written to that model: whether the storage plugin keeps one long-lived
+// stream or holds a stream plus ordinary calls is open. Do not pick.]
+//
 // Trust posture: PRIVILEGED - FIRST-PARTY OR DOT-SANCTIONED ONLY.
 // Storage is one of the two trust ROOTS that broker mediation cannot contain
 // (the other is auth). Unlike an untrusted-vendor subsystem - which is crash-
@@ -82,8 +88,8 @@ option go_package = "github.com/OpenPhase-Labs/tsigma-contract/gen/go/tsigma/sto
 service StorageService {
   // Describe returns the backend's identity and static properties. The host
   // uses it at registration to record which backend, and which capabilities,
-  // is loaded. Every subsystem in this contract opens with a Describe
-  // handshake; storage is not exempt.
+  // is loaded. Every subsystem in this contract opens with a Describe;
+  // storage is not exempt.
   rpc Describe(DescribeRequest) returns (DescribeResponse);
 
   // Put stores an object at a key. CLIENT-STREAMING: the host sends exactly one
