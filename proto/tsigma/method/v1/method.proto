@@ -1,184 +1,240 @@
 // Copyright (c) 2026 OpenPhase Labs, LLC
 // SPDX-License-Identifier: MPL-2.0
 
-// TSIGMA Contract - Method subsystem (ingestion: poll or listen, and decode).
+// TSIGMA Contract - Method subsystem (ingestion: collect and decode).
 //
 // Trust posture: UNTRUSTED-VENDOR-OK. A method is ONE component that collects
-// a controller format and decodes it (ADR-0020). Each method serves one format,
-// so the format and its decoder are the same thing; there is no separate
-// decoder subsystem. A method that reads files decodes an uploaded or
-// backfilled file the same way it decodes a polled one.
+// a device format and decodes it (ADR-0020). TSIGMA calls a polling method a
+// poller. There is one method per device type, e.g. one for Q-Free MaxTime
+// controllers; it may be TSIGMA's own, a vendor's own, or one that wraps a
+// vendor's executable.
 //
-// The same component runs two ways, and the contract covers only the first:
-//   - HOST-RUN: the host starts it, tells it which endpoints to collect and
-//     where to send the output, and keeps its high-water marks.
-//   - SIDECAR: started on its own, with its endpoint list and high-water marks
-//     in its own configuration. It speaks no part of this contract; it
-//     publishes to the same sink a host-run method would.
+// CONNECTION (ADR-0026, ADR-0027): the method dials the host. The host serves
+// MethodService; the method is its client. Whether the operator or the host
+// starts the method's process does not change the connection. The method
+// authenticates with a bearer token in the `authorization` call metadata
+// ("Bearer <token>"). Its identity and its device type come from the token,
+// never from a message field:
+//   - an unknown token ends the stream with UNAUTHENTICATED;
+//   - a token with no device type ends it with PERMISSION_DENIED.
+// The host assigns a method only devices of its token's type.
 //
-// IMPLEMENT-SIDE (host -> plugin): the MethodService, covering three execution
-// modes:
-//   - POLLING: the method queries its endpoints. One Poll call per cycle,
-//     carrying this instance's endpoint list.
-//   - LISTENER: the method waits for its endpoints to send (UDP/TCP/gRPC/MQTT/
-//     NATS). Started once at boot, stopped on shutdown.
-//   - EVENT_DRIVEN: a long-lived directory watcher; the same lifecycle as a
-//     listener, distinguished only by mode.
+// THE STREAM: the method opens one Connect stream and keeps it open.
+//   - Method -> host: Hello first, then a MarkReport after each collection
+//     whose events the sink has acknowledged, and a CollectFailure for each
+//     collection that fails.
+//   - Host -> method: one FullAssignment after Hello, then an AssignmentChange
+//     whenever the assignment changes, and a MarkRejected for any MarkReport
+//     it did not apply.
+// The open stream is the method's liveness: the host notices a method that is
+// gone when its stream drops, and reassigns its devices after a grace period.
 //
-// OUTPUT: decoded events go to the SINK the host names in the request
-// (ADR-0021), never back up the Poll/Listen stream. The method converts event
-// times to UTC using each endpoint's source_timezone (ADR-0021).
+// SCHEDULING: a POLLING method collects each assigned endpoint every
+// poll_interval on its own clock. A LISTENER or EVENT_DRIVEN method opens its
+// receiver for its assigned endpoints and keeps it open; the assignment is how
+// it learns which endpoints to route.
 //
-// STATE: a method holds no state and has no database access. The host passes
-// each endpoint's last high-water mark in and the method returns the new one
-// (ADR-0022). There are no consume-side broker services in this subsystem.
+// OUTPUT: decoded events go to the SINK the host names in the FullAssignment
+// (ADR-0021), never back up this stream. The method converts event times to
+// UTC using each endpoint's source_timezone.
+//
+// STATE (ADR-0022, ADR-0027): the method holds no database and no store. The
+// host sends each endpoint's last high-water mark in the assignment. Between
+// collections the method keeps, in memory only, the mark its last collection
+// reached and collects next from it; any assignment from the host for that
+// endpoint replaces it, and a MarkRejected resets it to the host's. A method
+// that restarts starts from the host's marks. While its stream is down the
+// method keeps collecting its last assignment, and reports the marks it held
+// back in its next Hello.
 //
 // WIRE TYPES (see TYPES.md, PROTOCOL.md "Message size invariant"): everything
-// on this surface is structured/small protobuf. Event payloads travel on the
-// sink, not on this connection. Poll server-streams one result per endpoint, so
-// the response never grows with the endpoint list.
+// on this surface is structured, small protobuf. Event payloads travel on the
+// sink, not on this connection. Assignments are per method instance and
+// change by delta, so no message grows with the whole fleet.
 //
-// Per-subsystem versioning: v1, independently versioned from the other subsystems
-// (PROTOCOL.md section 5). Self-contained; depends only on well-known protobuf
+// Per-subsystem versioning: v1, independently versioned from the other
+// subsystems (ADR-0004). Self-contained; depends only on well-known protobuf
 // types.
 
 syntax = "proto3";
 
 package tsigma.method.v1;
 
+import "google/protobuf/duration.proto";
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/OpenPhase-Labs/tsigma-contract/gen/go/tsigma/method/v1;methodv1";
 
 // ===========================================================================
-// IMPLEMENT-SIDE (host -> plugin)
+// HOST-SERVED (method -> host)
 // ===========================================================================
 
-// MethodService is implemented by an ingestion-method plugin and called by the host.
+// MethodService is served by the host and called by methods.
 service MethodService {
-  // Describe returns the method's identity and static execution mode, so the
-  // host can route it to the right orchestrator - scheduled for POLLING,
-  // long-lived for LISTENER / EVENT_DRIVEN - at load time. The mode is a static
-  // property of the method, not a per-call parameter.
-  rpc Describe(DescribeRequest) returns (DescribeResponse);
-
-  // HealthCheck reports method DOMAIN READINESS, distinct from the envelope
-  // grpc.health.v1.Health (PROTOCOL.md section 2): the envelope check is process
-  // LIVENESS (is the plugin up and serving); this is whether the method's WORK is
-  // healthy. For POLLING methods this is "always healthy" by design (per-endpoint
-  // connectivity is proven during a poll); for LISTENER / EVENT_DRIVEN it
-  // reflects whether the bound socket / broker subscription / watcher is live.
-  // A listener whose socket died is a process that is still alive and still
-  // ingesting nothing, which envelope liveness alone would report as healthy.
-  rpc HealthCheck(HealthCheckRequest) returns (HealthCheckResponse);
-
-  // Poll runs ONE poll cycle over the endpoints in the request (POLLING methods
-  // only). The host calls it on its schedule, or on demand. For each endpoint
-  // the method fetches from its high-water mark, decodes, publishes to the sink,
-  // and streams back one PollResponse carrying the new high-water mark. The
-  // stream ends when every endpoint in the request has a result.
-  rpc Poll(PollRequest) returns (stream PollResponse);
-
-  // Listen runs a LONG-LIVED receiver (LISTENER) or directory watcher
-  // (EVENT_DRIVEN). The host calls it ONCE at boot for this instance's
-  // endpoints; the plugin opens its socket / broker subscription / watcher,
-  // decodes what arrives, publishes to the sink, and serves until the host
-  // CANCELS the RPC (context cancellation) to Stop. The server-stream carries
-  // lifecycle/health signals and high-water-mark updates; decoded events never
-  // travel on it.
-  //
-  // [DESIGN-CHECK: Listen lifecycle framing. Expressing start/stop as a single
-  // cancelable server-stream is a transport recast: cancellation is the only
-  // stop signal, and there is no handle to address a running instance by. Open:
-  // (a) is a cancelable server-stream the intended Stop mechanism, or should
-  // Stop be an explicit RPC keyed by an instance id - which a host would need in
-  // order to stop ONE receiver without tearing down the RPC; (b) should
-  // lifecycle and health flow back on this stream at all, or be left to logs and
-  // notifications. Do not pick.]
-  rpc Listen(ListenRequest) returns (stream ListenResponse);
+  // Connect is long-lived. The method's first message is Hello; the host then
+  // sends one FullAssignment, followed by AssignmentChange messages as the
+  // assignment changes, and MarkRejected for any report it did not apply.
+  rpc Connect(stream ConnectRequest) returns (stream ConnectResponse);
 }
 
-// ExecutionMode is the method's static execution shape. The host uses it
-// at registration to route the plugin to the correct orchestrator and to pick
-// Poll vs Listen.
-enum ExecutionMode {
-  EXECUTION_MODE_UNSPECIFIED = 0;
-  EXECUTION_MODE_POLLING = 1;       // queries its endpoints; use Poll
-  EXECUTION_MODE_LISTENER = 2;      // waits for its endpoints to send; use Listen
-  EXECUTION_MODE_EVENT_DRIVEN = 3;  // long-lived directory watcher; use Listen
+// ConnectRequest is one message from a method.
+message ConnectRequest {
+  oneof payload {
+    // Sent once, first.
+    Hello hello = 1;
+    // An endpoint's new high-water mark.
+    MarkReport mark_report = 2;
+    // A collection from one endpoint that failed.
+    CollectFailure collect_failure = 3;
+  }
 }
 
-// DeviceType is the host's ingestion target scope for a device: CONTROLLER and
-// SENSOR events land in different canonical schemas. UNSPECIFIED defaults to
-// CONTROLLER, so a method that predates the sensor scope keeps working.
-enum DeviceType {
-  DEVICE_TYPE_UNSPECIFIED = 0;  // defaults to CONTROLLER
-  DEVICE_TYPE_CONTROLLER = 1;
-  DEVICE_TYPE_SENSOR = 2;
+// ConnectResponse is one message from the host.
+message ConnectResponse {
+  oneof payload {
+    // Sent once, after Hello: everything this method instance is assigned.
+    FullAssignment full_assignment = 1;
+    // A later change to this method instance's assignment.
+    AssignmentChange assignment_change = 2;
+    // A MarkReport the host did not apply.
+    MarkRejected mark_rejected = 3;
+  }
 }
 
-message DescribeRequest {}
+// ---- Method -> host --------------------------------------------------------
 
-message DescribeResponse {
-  string name = 1;                  // registry key, e.g. "asc3_ftp", "maxtime_http"
+// Hello opens a stream. It describes the method and carries the marks it
+// collected but could not report while its previous stream was down.
+//
+// [DESIGN-CHECK: method readiness. v1 had a HealthCheck reporting whether a
+// LISTENER's socket or subscription was live while the process was still up.
+// Whether this stream carries that as a message on this stream, leaves it to logs and
+// notifications, or drops it is open. Do not pick.]
+message Hello {
+  // The method's registry name, e.g. "maxtime_http".
+  string name = 1;
   ExecutionMode execution_mode = 2;
   string description = 3;
-  // Version of this method build. Published with every batch as provenance
-  // (ADR-0021), so a wrong decode can be traced to the build that made it.
+  // Version of this method build, for operators and logs. It is never
+  // published with a batch: provenance carries no software, firmware or build
+  // version (ADR-0021).
   string version = 4;
+  // Marks collected but not yet reported, at most one per endpoint.
+  repeated MarkReport held_marks = 5;
 }
 
-message HealthCheckRequest {}
+// MarkReport is how far a method has collected from one endpoint. It is sent
+// only once the sink has acknowledged every event the mark covers.
+message MarkReport {
+  string device_id = 1;
+  HighWaterMark mark = 2;
+}
 
-message HealthCheckResponse {
-  bool healthy = 1;
-  // Optional human-readable detail (e.g. "udp socket open", "broker
-  // disconnected"); empty when healthy. Not used for control flow.
-  string detail = 2;
+// CollectFailure reports one collection from one endpoint that failed: an
+// error, or its timeout passing. A POLLING method collects that endpoint again
+// at its next interval.
+message CollectFailure {
+  string device_id = 1;
+  // When the collection failed, by the method's clock.
+  google.protobuf.Timestamp at = 2;
+  // The error text. It never carries credentials.
+  string reason = 3;
+}
+
+// ---- Host -> method --------------------------------------------------------
+
+// FullAssignment is a method instance's complete assignment; it replaces any it
+// held.
+message FullAssignment {
+  repeated Endpoint endpoints = 1;
+  // Where the method publishes what it collects; absent when the host has
+  // none, in which case the method collects nothing.
+  Sink sink = 2;
+  // Process-scoped config for a LISTENER or EVENT_DRIVEN method: bind address
+  // and port, broker URL, credentials (already decrypted), watch paths. Absent
+  // for a POLLING method. Struct preserves the JSON types of the original block.
+  google.protobuf.Struct listener_config = 3;
+}
+
+// AssignmentChange adds or updates endpoints and removes others.
+message AssignmentChange {
+  repeated Endpoint upserted = 1;
+  // Device ids no longer assigned to this method instance.
+  repeated string removed = 2;
+}
+
+// MarkRejected says why a MarkReport was not applied. The stream stays open.
+message MarkRejected {
+  string device_id = 1;
+  string reason = 2;
 }
 
 // ---- Endpoints, sink and high-water mark ----------------------------------
 
 // Endpoint is one device this method instance collects from. The host hands
-// over everything the method needs for it: identity, connection config with
-// credentials ALREADY DECRYPTED host-side, the zone its clock runs in, and where
-// the last collection left off.
+// over everything the method needs for it.
 message Endpoint {
-  // Device identifier, in the host's own identifier space for the device_type.
+  // Device identifier, in the host's own identifier space for the
+  // device_type. Opaque: never parsed as a number.
   string device_id = 1;
 
-  // Per-endpoint collection config, already resolved and decrypted. Struct
-  // preserves the JSON types of the original config block (port:int,
-  // use_tls:bool, file_extensions:list) rather than flattening everything to
-  // strings the method would have to re-parse; the method reads it into its own
-  // typed config and validates fail-fast.
+  // The device's complete collection config, already resolved and decrypted:
+  // its device type's defaults with the device's own settings on top. Struct
+  // preserves the JSON types of the original block (port:number,
+  // use_tls:bool, file_extensions:list); the method reads it into its own
+  // typed config and fails the collection on a missing or wrong-typed key
+  // rather than assuming a default.
   google.protobuf.Struct config = 2;
 
   // device_type selects the host's ingestion target scope (see DeviceType).
   DeviceType device_type = 3;
 
-  // IANA zone name of the controller's clock, e.g. "America/New_York". The
-  // method converts every event time to UTC with it before publishing
-  // (ADR-0021). The host resolves it; the method never guesses one.
+  // IANA zone name of the device's clock, e.g. "America/New_York". The method
+  // converts every event time to UTC with it before publishing (ADR-0021).
   string source_timezone = 4;
 
-  // Where the last successful collection left off. Unset on the first
-  // collection from this endpoint. The method collects from here and returns
-  // the new mark; it keeps no copy (ADR-0022).
+  // Where the last accepted collection left off. Unset on the first
+  // collection from this endpoint.
   HighWaterMark high_water_mark = 5;
+
+  // How often a POLLING method collects this endpoint. Unset for a LISTENER
+  // or EVENT_DRIVEN method.
+  google.protobuf.Duration poll_interval = 6;
+
+  // How long one collection from this endpoint may take before it fails.
+  google.protobuf.Duration poll_timeout = 7;
+}
+
+// ExecutionMode is the method's static execution shape.
+enum ExecutionMode {
+  EXECUTION_MODE_UNSPECIFIED = 0;
+  // Queries its endpoints every poll_interval.
+  EXECUTION_MODE_POLLING = 1;
+  // Waits for its endpoints to send.
+  EXECUTION_MODE_LISTENER = 2;
+  // Long-lived directory watcher.
+  EXECUTION_MODE_EVENT_DRIVEN = 3;
+}
+
+// DeviceType is the host's ingestion target scope for a device: CONTROLLER and
+// SENSOR events land in different canonical schemas. UNSPECIFIED defaults to
+// CONTROLLER.
+enum DeviceType {
+  DEVICE_TYPE_UNSPECIFIED = 0;
+  DEVICE_TYPE_CONTROLLER = 1;
+  DEVICE_TYPE_SENSOR = 2;
 }
 
 // HighWaterMark is how far a method has collected from one endpoint. Which
-// fields apply depends on how the format is collected. Genuinely-optional
-// instants rely on Timestamp message-presence: unset means absent, which is
-// distinct from a zero instant.
+// fields apply depends on how the format is collected. Unset timestamps mean
+// absent, distinct from a zero instant.
 //
-// The method returns it; the host stores it, and applies its own policy before
-// doing so (it caps a future last_event_timestamp). A method that could store
-// its own mark could hide a failure by advancing past it.
+// The host stores it, and applies its own policy before doing so (it caps a
+// future last_event_timestamp). A method that could store its own mark could
+// hide a failure by advancing past it.
 message HighWaterMark {
-  // File-based collection (FTP/SFTP, directory): file identity only - never
+  // File-based collection (FTP/SFTP, directory): file identity only, never
   // event time.
   string last_filename = 1;
   google.protobuf.Timestamp last_file_mtime = 2;
@@ -187,16 +243,15 @@ message HighWaterMark {
   // Event-based collection (HTTP incremental `since`).
   google.protobuf.Timestamp last_event_timestamp = 4;
 
-  // Highest event sequence collected (OpenPhase protocol 1.1.0): the
-  // controller's own log number, as observed, e.g. MaxTime's event ID. It is
-  // kept only so the next collection can show lost events, a gap from this
-  // number. last_event_timestamp stays the mark that collection resumes
-  // from; nothing is polled or ordered by sequence. Unset when the source
-  // gives no sequence.
-  optional uint64 last_event_sequence = 6;
-
   // Server wall-clock time of the last successful collection.
   google.protobuf.Timestamp last_successful_poll = 5;
+
+  // Highest event sequence collected (OpenPhase protocol 1.1.0): the device's
+  // own log number, as observed, e.g. MaxTime's event ID. It is kept only so
+  // the next collection can show lost events, a gap from this number.
+  // last_event_timestamp stays the mark that collection resumes from; nothing
+  // is polled or ordered by sequence. Unset when the source gives no sequence.
+  optional uint64 last_event_sequence = 6;
 }
 
 // Sink names where a method publishes its decoded events (ADR-0021). The host
@@ -205,16 +260,14 @@ message HighWaterMark {
 // misrouting.
 //
 // The contract names the KIND of sink; it does not define its settings. Each
-// kind carries a free-form `connection` block (URL, credentials, TLS and
-// whatever else that destination needs), and what goes in it is defined per
-// method and per sink kind. The contract does not enumerate those keys.
+// kind carries a free-form `connection` block, and what goes in it is defined
+// per sink kind. The contract does not enumerate those keys.
 //
 // [DESIGN-CHECK: file-header facts. Some formats carry a header with the
 // device's IP and MAC and the phases in use, which the host's integrity checks
-// compare against its records (controller replacement, configured phases). The
-// separate decoder returned these as FileMetadata. Whether they travel as NATS
-// headers, as their own message on the sink, or otherwise is open. Do not
-// pick.]
+// compare against its records (controller replacement, configured phases).
+// Whether they travel as NATS headers, as their own message on the sink, or
+// otherwise is open. Do not pick.]
 message Sink {
   oneof destination {
     JetStreamSink jetstream = 1;
@@ -222,125 +275,42 @@ message Sink {
   }
 }
 
-// JetStreamSink publishes to NATS JetStream. Events go out as openphase.v1
-// batches, with device identity in the subject and provenance in NATS headers
-// (method name and version, source file). Undecodable bytes are published, as
-// received, to the decode-failure subject and are never dropped.
+// JetStreamSink publishes to NATS JetStream.
+//
+// Payload: each message is one protobuf-marshalled openphase.v1
+// CompactEventBatch for one device, within the server's max payload; a
+// collection publishes as many as it needs. Every publish is acknowledged by
+// JetStream before the mark that covers it is reported.
+//
+// Provenance (ADR-0021): every message carries the NATS headers
+// `Tsigma-Method` (the collection method, e.g. "http_pull"), `Tsigma-Decoder`
+// (the decoder, e.g. "maxtime") and `OpenPhase-Version` (the OpenPhase
+// protocol version, e.g. "1.1.0"). A decode-failure message also carries
+// `Tsigma-Failure` (the reason), and its data is the bytes as received. No
+// header carries a software, firmware or build version. Undecodable bytes are
+// never dropped.
 message JetStreamSink {
-  // Where and how to publish: URLs, credentials (already decrypted), TLS, and
-  // anything else this method needs for JetStream. Free-form; keys are defined
-  // by the method, not the contract (see Sink).
+  // Where and how to publish. It holds `urls`, a list of NATS server URLs,
+  // and may hold credentials (already decrypted) and TLS settings.
   google.protobuf.Struct connection = 1;
 
   // [DESIGN-CHECK: subject assignment. Whether the host assigns each method
   // the subjects it may publish to (enforced by NATS publish permissions), or
-  // the method derives them from device identity by a fixed rule. This decides
-  // whether subject fields belong here. Do not pick.]
+  // the method derives them from device identity by a fixed rule. TSIGMA today
+  // uses a fixed rule: events to `cel.<token>` and decode failures to
+  // `cel_fail.<token>`, where the token is the device id with every byte
+  // outside A-Z, a-z, 0-9, '_' and '-' (and '%' itself) written as %XX in
+  // uppercase hex. This decides whether subject fields belong here. Do not
+  // pick.]
 }
 
 // HostSink sends decoded events back to the host itself.
 //
 // [DESIGN-CHECK: HostSink transport. The host as a sink is decided; how the
-// events reach it is not - a host-served broker service the method dials back
-// into, or a stream on this connection - and neither is the payload form. Do
-// not pick.]
+// events reach it is not - a host-served call on the method's own connection
+// (ADR-0026), or another stream - and neither is the payload form. Do not
+// pick.]
 message HostSink {
-  // Where and how to reach the host as a sink. Free-form; keys are defined by
-  // the method, not the contract (see Sink).
+  // Where and how to reach the host as a sink. Free-form (see Sink).
   google.protobuf.Struct connection = 1;
-}
-
-// ---- Poll (POLLING) --------------------------------------------------------
-
-// PollRequest is one poll cycle for this method instance. The host sizes the
-// endpoint list per instance; one instance is never handed a whole fleet.
-message PollRequest {
-  reserved 1, 2, 3;
-  reserved "device_id", "config", "device_type";
-
-  repeated Endpoint endpoints = 4;
-  Sink sink = 5;
-}
-
-// PollResponse is the outcome for ONE endpoint in the cycle, streamed as each
-// endpoint finishes.
-message PollResponse {
-  // True when this endpoint's collection completed without an error.
-  bool ok = 1;
-  // Human-readable error summary when ok=false. Empty when ok=true.
-  string error = 2;
-
-  string device_id = 3;
-
-  // The new high-water mark. It covers only events the sink has acknowledged:
-  // a mark never advances past an event that was not accepted. On ok=false it
-  // is the furthest acknowledged point, which may be unchanged from the mark
-  // the host sent.
-  HighWaterMark high_water_mark = 4;
-
-  // [DESIGN-CHECK: per-endpoint counts. Whether the response also reports
-  // events published, files read and decode failures, or whether the host
-  // learns those from the sink. Do not pick.]
-}
-
-// ---- Listen (LISTENER / EVENT_DRIVEN) --------------------------------------
-
-// ListenRequest starts a long-lived receiver/watcher for this instance's
-// endpoints. The host supplies the server-level config (bind host/port, broker
-// URL, credentials, watch paths), which is process-scoped rather than
-// per-endpoint, plus the endpoints for per-device routing. The host has already
-// skipped this method entirely if zero endpoints matched, so `endpoints` is
-// always non-empty here.
-message ListenRequest {
-  reserved 3;
-  reserved "devices";
-
-  // Server-level connection config (bind, broker URL, credentials). Struct
-  // preserves JSON types, as in Endpoint.config.
-  google.protobuf.Struct config = 1;
-
-  // device_type for the target scope (see DeviceType).
-  DeviceType device_type = 2;
-
-  // The endpoints this receiver handles. The plugin builds its routing table
-  // from them: source-IP map (TCP/UDP), topic/subject subscriptions
-  // (MQTT/NATS), client-id set (gRPC), filename routing (directory watch).
-  repeated Endpoint endpoints = 4;
-
-  Sink sink = 5;
-}
-
-// ListenResponse is one signal on the Listen server-stream (see the Listen
-// [DESIGN-CHECK]). It never carries decoded events.
-message ListenResponse {
-  oneof item {
-    ListenStarted started = 1;
-    ListenHealth health = 2;
-    HighWaterMarkUpdate high_water_mark = 3;
-  }
-}
-
-// ListenStarted is emitted once after the receiver has bound its port /
-// subscribed its topics / opened its watcher, reporting how many endpoints were
-// wired.
-message ListenStarted {
-  int32 devices_bound = 1;
-}
-
-// ListenHealth is an optional periodic or edge-triggered health signal (a broker
-// reconnect storm, an unmapped-source-IP drop count).
-message ListenHealth {
-  bool healthy = 1;
-  string detail = 2;
-}
-
-// HighWaterMarkUpdate reports a new high-water mark for one endpoint, as Poll's
-// result does. Like Poll's, it covers only events the sink has acknowledged.
-//
-// [DESIGN-CHECK: listener high-water marks. A pushed stream may have no
-// position to resume from, and a directory watcher does. Whether every listener
-// reports one, and how often, is open. Do not pick.]
-message HighWaterMarkUpdate {
-  string device_id = 1;
-  HighWaterMark high_water_mark = 2;
 }

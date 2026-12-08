@@ -1,136 +1,95 @@
-# Plugin Wire Protocol (frozen)
+# Plugin Wire Protocol
 
-The transport every TSIGMA plugin speaks is the HashiCorp `go-plugin` **gRPC wire
-protocol**, pinned and frozen here as **TSIGMA Plugin Protocol version 1** - the
-standard is "this document," not "whatever `go-plugin` currently ships."
+> **Status: draft** ([ADR-0026](adr/0026-every-plugin-dials-the-host.md), proposed).
+> Nothing uses this contract yet, and it changes in place. `tsigma.method.v1` is
+> written to this protocol; the notify, auth, storage and metric services are still
+> to be written to it.
+> Items marked **[DESIGN-CHECK]** are open and are not to be picked by an implementer.
 
-Every host conforms to this spec, by whatever route its language affords: a host
-built on the `go-plugin` library gets it natively, and any other host implements
-the same handshake, health, lifecycle and broker behavior over its own gRPC
-stack.
+Every TSIGMA plugin **dials the host**. The host listens and serves each subsystem's
+service; the plugin is a gRPC client. The connection is the same however the plugin's
+process is started - by the operator, or by the host - so a plugin is built once and
+runs either way.
 
-A plugin built once against this protocol therefore loads on any conforming host.
+## 1. Starting a plugin and reaching the host
 
-> **Insulation caveat.** Pinning the version freezes the *contract*, but every
-> host still reaches it through some implementation. If `go-plugin` upstream
-> changes its handshake or broker behavior, a host that uses the library natively
-> pins or shims to keep conforming to this spec, exactly as one that reimplements
-> the protocol would. The insulation is at the spec level, not the library level.
-> The spec is the authority; the library is one implementation of it.
+A plugin needs two things: the host's address and its token.
 
-## 1. Launch and handshake
+- **Started by the operator** (its own service, container, or machine): both come from
+  the plugin's own configuration.
+- **Started by the host** (beside it on one machine): the host starts the process and
+  passes both in its environment, with a token issued for that one process.
 
-The host launches the plugin as a subprocess and sets a magic-cookie environment
-variable; the plugin proves it is a real TSIGMA plugin by emitting a single
-handshake line on **stdout**, then serving gRPC.
+> **[DESIGN-CHECK] Environment for host-started plugins.** The variable names (for
+> example `TSIGMA_HOST_ADDRESS` and `TSIGMA_PLUGIN_TOKEN`), the token's format, and
+> whether a host-started plugin dials a loopback TCP port or a unix socket are open.
 
-- **Magic cookie:** env `TSIGMA_PLUGIN_MAGIC` must equal the pinned cookie value
-  `tsigma-plugin-v1`. It is a handshake guard, not a secret.
-  A process started without it exits immediately (prevents a plugin being run as a
-  normal program, and a normal program being loaded as a plugin).
-- **Handshake line** (stdout, one line):
-  `CORE-PROTOCOL-VERSION | APP-PROTOCOL-VERSION | NETWORK | ADDRESS | PROTOCOL`
-  - `CORE-PROTOCOL-VERSION` = `1` (the `go-plugin` envelope version; pinned).
-  - `APP-PROTOCOL-VERSION` = the **TSIGMA Plugin Protocol** version (this
-    document; currently `1`) - the wire/envelope version, NOT the Contract SemVer
-    and NOT any subsystem's contract version. It gates the **envelope** at
-    handshake; per-subsystem **contract** versions are negotiated separately at
-    registration (see section 5 and ADR-0004). A wire-protocol-major mismatch is
-    rejected at handshake.
-  - `NETWORK` = `tcp` or `unix`.
-  - `ADDRESS` = host:port or socket path the plugin is listening on.
-  - `PROTOCOL` = `grpc` (the only supported value; `net/rpc` is not used).
+The plugin dials the address with gRPC over HTTP/2. It opens no listening port of its
+own.
+
+## 2. Authentication and identity
+
+Every call carries the token in the call metadata as `authorization: Bearer <token>`.
+The host maps the token to the plugin's identity and to what it may do: which subsystem
+it may call and, for a method, which device type it serves. The plugin's identity never
+comes from a message field.
+
+- An unknown or missing token: the call fails with `UNAUTHENTICATED`.
+- A known token not allowed to call that subsystem, or (for a method) bound to no device
+  type: the call fails with `PERMISSION_DENIED`.
+
+The token never appears in logs, in errors returned to the plugin, or in anything the
+plugin publishes.
 
 ### Transport security
 
-The handshake carries no TLS field: whether a connection is encrypted is a
-property of the deployment, not of the wire protocol, and both ends learn it from
-their own configuration.
+Whether a connection is encrypted is a property of the deployment; both ends learn it
+from their own configuration. A plugin on the host's own machine may dial loopback. A
+plugin that reaches the host across a network SHOULD use TLS, since its token and the
+device credentials the host sends it travel on the connection.
 
-A launched plugin listens on loopback, where the kernel is the boundary. A plugin
-reached across a network SHOULD serve TLS, and a host SHOULD refuse to dial a
-non-loopback address without credentials - the broker means a plugin connection
-also carries a callback into the host, so an unauthenticated one is not merely an
-unencrypted read. Self-signed certificates are expected; trusting one issuer
-directly is stricter than trusting a public bundle. Mutual TLS lets each end
-identify the other.
+> **[DESIGN-CHECK] Remote plugins.** Whether TLS is required (MUST) for a non-loopback
+> host address, and whether mutual TLS replaces or adds to the bearer token, are open.
 
-## 2. Health
+## 3. Liveness
 
-The plugin serves the standard **`grpc.health.v1.Health`** service. The host polls
-it; an `UNHEALTHY`/unreachable plugin is marked unavailable and supervised
-(restart on next discovery/reload). Health is how crash-isolation is observed:
-a plugin that dies takes only its own process down.
+A plugin keeps a long-lived stream open to its subsystem's service. The open stream is
+its liveness: the host notices a plugin that is gone when its stream drops, not on a
+timer, and a plugin that dies takes only its own process down. The host gives a dropped
+plugin a grace period before it moves that plugin's work elsewhere. A plugin whose
+stream drops reconnects, with backoff.
 
-## 3. Lifecycle / graceful shutdown
+> **[DESIGN-CHECK] Stream shape per subsystem.** Whether every subsystem uses one
+> long-lived bidirectional stream (as `tsigma.method.v1` does) or a liveness stream plus
+> ordinary calls is open, per subsystem.
 
-The host stops a plugin via **`GRPCController.Shutdown`** (graceful), falling back
-to killing the subprocess. The host owns the plugin lifecycle: discover -> launch
--> handshake -> register -> supervise -> shut down.
+## 4. Shutdown
 
-## 4. Bidirectional broker (the consume-side data-plane)
+> **[DESIGN-CHECK] Graceful shutdown.** How the host asks a plugin to finish its work and
+> stop (a message on its stream, or ending the stream with a status), and how a
+> host-started plugin is stopped if it does not, are open. A plugin that is stopped
+> loses nothing it has not reported: the host keeps every high-water mark and moves the
+> plugin's work after the grace period.
 
-The single host<->plugin connection carries a **`GRPCBroker`** that can broker
-**additional gRPC connections in both directions**. This is the mechanism for the
-**consume-side** of every subsystem contract:
+## 5. Versions
 
-- **Implement-side:** the host calls the plugin (e.g. `Method.Poll`,
-  `Metric.Generate`).
-- **Consume-side:** the plugin dials **back** to **host-served** broker services
-  (e.g. the auth provider's session and audit callbacks) over the same
-  connection.
+- **Wire protocol.** The connection carries no version of its own. A plugin dials the
+  host and calls its subsystem's service.
+- **Subsystem contracts.** Each subsystem's `.proto` package is independently versioned
+  ([ADR-0004](adr/0004-per-subsystem-versioning.md)). The package a plugin calls is the
+  contract version it speaks. The host serves the versions it supports; a call to one it
+  does not serve fails with `UNIMPLEMENTED`.
 
-**The plugin never receives database credentials or schema.** It asks a host
-broker service for what it needs; the host answers **from its own session, under
-the operator's access policy for the request**. This host-mediated data plane - not
-a sandbox - is what contains an untrusted plugin: it can compute, but it can only
-reach data the host hands it. A host serves one agency; there is no tenancy within
-a host (ADR-0006).
-
-Broker service definitions live **per subsystem**, defined only where a subsystem
-needs them. A method uses none: it receives its endpoints, sink and high-water
-marks in the request and returns its new marks in the result (ADR-0022).
-
-A **metric plugin** uses no broker services either. It is fed the committed
-events it declared, keeps what it derives in its own namespace, and serves its
-reports from there (ADR-0023, ADR-0025).
-
-## 5. Version negotiation (per-subsystem)
-
-Two independent version axes (decided: **per-subsystem versioning** - a
-multi-vendor ecosystem must not gate every vendor's plugins on one global number):
-
-- **Wire-protocol version.** The handshake's `APP-PROTOCOL-VERSION` carries the
-  TSIGMA **plugin protocol** version (this document; currently `1`). The host
-  refuses a plugin whose wire-protocol major it does not support. This gates the
-  envelope only (handshake / health / controller / broker), not any subsystem's
-  payload.
-- **Per-subsystem contract version.** Each subsystem `.proto` is independently
-  versioned (`tsigma.method.v1`, `tsigma.metric.v1`, ...). A plugin declares **at
-  registration** which subsystem contracts and versions it implements (via the
-  plugin-set registration metadata / `Describe`); the host accepts each subsystem
-  at a version it supports and rejects only the mismatched ones. A breaking
-  `method/v2` therefore does **not** invalidate anyone's `metric` plugins.
-
-Within a subsystem major, message evolution is additive (proto rules: add fields,
-never renumber or repurpose a tag), so a newer host loads an older plugin and vice
-versa within that subsystem's major.
+Within a subsystem major, message evolution is additive: add fields, never renumber or
+repurpose a tag.
 
 ## Message size invariant
 
-**No message approaches the gRPC maximum, and the limit is never raised.** Any RPC
-that carries file bytes or returns rows **streams** instead: bounded chunks /
-record batches, sized well under the cap.
-
-- File-bearing inputs are **client-streamed** as bounded byte chunks.
-- Row-returning outputs are **server-streamed** as Apache Arrow record batches
-  (see `TYPES.md`).
-- Ingested events do not cross the plugin connection at all: a method publishes
-  them to its sink (ADR-0021).
-
-This keeps both sides from buffering a whole file/result in memory and removes the
-cap as a deployment-breaking ceiling. Each subsystem `.proto` that moves bulk data
-uses streaming RPCs accordingly.
+**No message approaches the gRPC maximum, and the limit is never raised.** Anything that
+carries file bytes or rows is streamed in bounded chunks or Arrow record batches, sized
+well under the cap. Ingested events do not cross the plugin connection at all: a method
+publishes them to its sink
+([ADR-0021](adr/0021-method-publishes-to-the-sink-it-is-given.md)).
 
 ## 6. Trust posture (uniform boundary, non-uniform posture)
 
@@ -139,7 +98,7 @@ posture** is not (each `.proto` preamble in `proto/` states its own):
 
 - **Untrusted-vendor-OK:** method (poller/listener, with its decoder) and
   notification. Contained by host-mediated data access (crash-isolated process +
-  no DB credentials): a method reaches only what its request hands it - its
+  no DB credentials): a method reaches only what the host assigns it - its
   endpoints, its sink, its high-water marks. An arbitrary vendor binary is
   therefore safe to load.
 - **Contained by what it owns:** metric. A metric plugin, and the reports it
@@ -159,27 +118,25 @@ posture** is not (each `.proto` preamble in `proto/` states its own):
   registry *shape* of the wire subsystems but is **not** one of them - it gets no
   `.proto`.
 
-**The privileged tier must be enforced by a host-side gate, not by "should."** A
-binary physically cannot be allowed to register as `auth` or `storage` unless it
-clears an explicit operator authorization keyed to the subsystem it registers for.
-A trust root protected only by operator discipline is not protected.
+**The privileged tier must be enforced by a host-side gate, not by "should."** The
+gate is the token: a token authorizes the subsystems its holder may call, and no
+plugin can call `auth` or `storage` without a token the operator issued for it. A
+trust root protected only by operator discipline is not protected.
 
 > **[DESIGN-CHECK] Privileged-tier enforcement mechanism - open (under
 > deliberation).** The *requirement* (a host-side gate) is fixed; the *mechanism*
 > is not, and it is complicated by **who operates the deployment** - a
 > controller-unit vendor, a third-party integrator, or a DOT/Agency itself - since
 > each implies a different trust anchor for "who may authorize an `auth`/`storage`
-> binary." Options in play: signed plugins (whose publisher key - OpenPhase
+> token." Options in play: signed plugins (whose publisher key - OpenPhase
 > first-party, a DOT-sanctioned signer, the integrator?), an operator allowlist
 > (hash/identity keyed to permitted subsystem), or an explicit per-binary approval
 > at registration - possibly differing by operator type. More urgent than the
 > deferred vendor-licensing/sandboxing questions because it guards the identity and
 > data trust roots.
 
-## What is NOT redefined here
+## Host data services
 
-The `grpc.health.v1.Health`, `GRPCController`, `GRPCBroker`, and `GRPCStdio`
-service definitions are `go-plugin`'s own protos, pinned at protocol version 1.
-This document **freezes and references** them as part of the standard; it does not
-fork or rewrite them. The TSIGMA-specific contracts are the per-subsystem service
-`.proto` files under [`proto/`](proto/).
+A plugin that reads data through the host, such as the consume-side data plane
+([ADR-0006](adr/0006-broker-consume-side-data-plane.md)), calls those services on the
+same connection, as ordinary host-served calls.

@@ -66,6 +66,8 @@ describes the pre-amendment surface is a defect, not history.
 | [0023](0023-metric-plugins-own-their-data-and-are-fed-committed-batches.md) | Metric plugins own their data and are fed committed batches | Proposed | - |
 | [0024](0024-metric-modules-are-webassembly-for-the-browser.md) | Metric modules are WebAssembly modules for the browser | Proposed | - |
 | [0025](0025-reports-are-served-by-metric-plugins.md) | Reports are served by metric plugins; there is no report subsystem | Proposed | - |
+| [0026](0026-every-plugin-dials-the-host.md) | Every plugin dials the host; who starts it is a deployment choice | Proposed | - |
+| [0027](0027-the-method-dials-the-host-and-is-assigned-its-devices.md) | A method dials the host and is assigned its devices over one stream | Proposed | - |
 
 ## Self-containment
 

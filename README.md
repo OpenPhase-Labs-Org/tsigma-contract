@@ -25,7 +25,7 @@ organisation's build. The ecosystem does not fragment when someone forks.
 
 | Piece | File(s) | Purpose |
 |-------|---------|---------|
-| Plugin wire protocol (frozen) | [`PROTOCOL.md`](PROTOCOL.md) | handshake, health, lifecycle, bidirectional broker - pinned to TSIGMA's own version, not "whatever go-plugin ships" |
+| Plugin wire protocol (draft) | [`PROTOCOL.md`](PROTOCOL.md) | every plugin dials the host; host-started or operator-started is a deployment choice (ADR-0026) - address and token, authentication, liveness, shutdown, versions |
 | Wire-type conventions | [`TYPES.md`](TYPES.md) | Apache Arrow IPC for bulk/tabular; protobuf for structured/small; no language-native serialization on the wire |
 | Per-subsystem service contracts | [`proto/`](proto/) | one `.proto` package per **wire** plugin subsystem: method, auth, notify, storage, metric (five). A metric plugin also serves the reports read from its data. Validation is core to the host - see below. |
 | Metric modules | [`adr/0024`](adr/0024-metric-modules-are-webassembly-for-the-browser.md) | browser-side metrics are WebAssembly modules, not a wire subsystem: events in and points out as Arrow IPC |
