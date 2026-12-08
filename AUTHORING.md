@@ -112,7 +112,7 @@ These are a method's; they apply to any plugin that publishes events.
   replaces it. Never write marks to a file or a database: a restarted method
   starts from the host's marks.
 - **No build version on the wire.** Provenance headers carry the OpenPhase
-  protocol version only, never a software, firmware or build version (ADR-0021).
+  protocol version only, never a software, firmware or build version (ADR-0022).
   Your build version goes in `Hello`, for logs.
 
 ## 6. What you do not get

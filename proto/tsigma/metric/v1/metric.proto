@@ -5,13 +5,13 @@
 //
 // [DESIGN-CHECK: connection model. This service is written with the host
 // calling the plugin. Under PROTOCOL.md every plugin dials the host and the
-// host serves each subsystem's service (ADR-0026), so this service is still to
+// host serves each subsystem's service (ADR-0007), so this service is still to
 // be written to that model: whether the metric plugin keeps one long-lived
 // stream or holds a stream plus ordinary calls is open. Do not pick.]
 //
 // A metric plugin builds derived data -- aggregations, rollups, a metrics
 // platform's tables -- from events as the host stores them, and serves the
-// reports read from that data (ADR-0023, ADR-0025). A plugin runs continuously:
+// reports read from that data (ADR-0025, ADR-0027). A plugin runs continuously:
 // it is fed while it runs, and the host calls it for a report whenever one is
 // requested or scheduled.
 //
@@ -25,7 +25,8 @@
 // batch only after it has durably written what it derived from it; on
 // reconnect the host resumes after the last acknowledged batch. A plugin
 // therefore sees a batch at least once, and must make its writes idempotent,
-// keyed on (signal, sequence) where events carry one.
+// keyed on all of (signal_id, sequence, event_time, event_code, event_param);
+// see TYPES.md, "Committed events".
 //
 // INGEST NEVER WAITS: the host stores events whether or not a plugin is keeping
 // up. A slow or stopped plugin falls behind and catches up from its position.
@@ -44,7 +45,7 @@
 //   invariant").
 //
 // Browser-side metric modules are WebAssembly and are not part of this service
-// (ADR-0024).
+// (ADR-0026).
 //
 // Wire types (see TYPES.md):
 //   - committed events -> Apache Arrow record batches (bytes, IPC stream)
@@ -157,7 +158,7 @@ message Start {
 
 // CommittedBatch is one commit's events for this plugin. A large commit is sent
 // as several CommittedBatch messages sharing a position, each well under the
-// gRPC cap (ADR-0009); only the last has final = true.
+// gRPC cap (ADR-0013); only the last has final = true.
 message CommittedBatch {
   // Opaque, host-assigned position of the commit, in commit order. The plugin
   // echoes it in Ack.
@@ -270,7 +271,7 @@ message GenerateRequest {
 // dashboard tile, summary KPIs) emits only the ViewModel.
 //
 // The header carries only what a host needs to render a table ({columns,
-// empty, status}); it may be enriched additively later (ADR-0018).
+// empty, status}); it may be enriched additively later (ADR-0019).
 message GenerateResponse {
   oneof payload {
     // The structured result header, sent exactly once, first.

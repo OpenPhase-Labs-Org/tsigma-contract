@@ -1,4 +1,4 @@
-# 0023. Metric plugins own their data and are fed committed batches
+# 0025. Metric plugins own their data and are fed committed batches
 
 - Status: Proposed
 - Date: 2026-12-03
@@ -39,7 +39,7 @@ A wire subsystem, `metric`, in `proto/tsigma/metric/v1/`.
   it touched, so a plugin recomputes only what changed, late events included, with
   no watermark or reconcile.
 - **Serves its reports.** A plugin declares the reports read from its data and
-  answers `Generate` for them ([0025](0025-reports-are-served-by-metric-plugins.md)).
+  answers `Generate` for them ([0027](0027-reports-are-served-by-metric-plugins.md)).
 - **Always running,** where the deployment puts it: as a child process of the host,
   or as its own server the host streams to and calls.
 
@@ -55,16 +55,17 @@ A wire subsystem, `metric`, in `proto/tsigma/metric/v1/`.
 
 ## Consequences
 
-- `metric` is a wire subsystem with its own version (0004).
-- A metric plugin holds database credentials for its own namespace only; this is
-  the one subsystem whose plugin writes a database, and it writes only its own
-  (0006).
-- Committed events cross the plugin connection, which TYPES.md now describes.
+- `metric` is a wire subsystem with its own version
+  ([0009](0009-per-subsystem-versioning.md)).
+- A metric plugin holds database credentials for its own namespace only; it is the one
+  subsystem whose plugin writes a database, and it writes only its own
+  ([0010](0010-no-host-data-to-plugins.md)).
+- Committed events cross the plugin connection as Arrow batches, specified in
+  TYPES.md ([0012](0012-wire-types-arrow-protobuf.md),
+  [0013](0013-never-send-max.md)).
 - A metric plugin is contained by what it owns: credentials for its own namespace
   only, the events it declared, no access to the host's data in the database, and no
-  way to assert identity (0007).
-- Related: [0003](0003-per-subsystem-contract-set.md),
-  [0006](0006-broker-consume-side-data-plane.md), [0007](0007-trust-tiers.md),
-  [0008](0008-wire-types-arrow-protobuf.md), [0009](0009-never-send-max.md),
-  [0024](0024-metric-modules-are-webassembly-for-the-browser.md),
-  [0025](0025-reports-are-served-by-metric-plugins.md).
+  way to assert identity ([0011](0011-trust-tiers.md)).
+- Related: [0008](0008-per-subsystem-contract-set.md),
+  [0026](0026-metric-modules-are-webassembly-for-the-browser.md),
+  [0027](0027-reports-are-served-by-metric-plugins.md).

@@ -27,7 +27,7 @@ the wire.
 ## Ingested events
 
 Ingested events do not cross a method's plugin connection. A method publishes them to
-the sink its request names (ADR-0021), as `openphase.v1` batches with event
+the sink its request names (ADR-0022), as `openphase.v1` batches with event
 times already converted to UTC using the endpoint's `source_timezone`. There is
 therefore no Arrow event schema and no time-semantics key in this contract.
 
@@ -39,11 +39,11 @@ is unambiguous:
 `controller_event_log( signal_id, event_time TIMESTAMPTZ, event_code, event_param,
 device_id, validation_metadata JSONB )`. `signal_id` / `device_id` /
 `validation_metadata` are host-resolved on consume (signal lookup,
-validate-and-flag), never supplied by the method (ADR-0010).
+validate-and-flag), never supplied by the method (ADR-0014).
 
 ## Committed events
 
-Committed events are what a metric plugin receives (ADR-0023): the events as the
+Committed events are what a metric plugin receives (ADR-0025): the events as the
 host stored them, streamed after each commit as an Arrow IPC stream inside
 `CommittedBatch.events_arrow_ipc`. One row per event:
 
@@ -53,19 +53,19 @@ host stored them, streamed after each commit as an Arrow IPC stream inside
 | `event_time` | timestamp[us], UTC | As observed; never adjusted. |
 | `event_code` | uint32 | As observed. |
 | `event_param` | uint32 | As observed. |
-| `sequence` | nullable uint64 | The intersection's event sequence; null when the producer gave none. |
+| `sequence` | uint64 | The intersection's event sequence, as the producer set it. |
 | `time_flag` | nullable utf8 | Set when the host flagged the event's time; null otherwise. |
 
 A plugin keys idempotent writes on all of `(signal_id, sequence, event_time,
 event_code, event_param)`, since it may see a batch more than once. `sequence`
-alone is not the key. A null `sequence` matches a null `sequence`.
+alone is not the key.
 
-The same schema is the input of a browser-side metric module (ADR-0024), so a
+The same schema is the input of a browser-side metric module (ADR-0026), so a
 calculation shared by a plugin and a module reads one shape.
 
 ## Report view-models
 
-Report results, returned by `MetricService.Generate` (ADR-0025), cross the wire
+Report results, returned by `MetricService.Generate` (ADR-0027), cross the wire
 as **protobuf view-model messages** (structured),
 optionally accompanied by an **Arrow** payload for bulk row data. Never a
 host-native table object on the wire. Each host renders the view-model with its
@@ -84,10 +84,3 @@ flatten away.
 | Arrow nullable `int32` / `float64` | Null = **not reported**, distinct from `0`. |
 | protobuf scalar | No presence. A zero value and an unset field are indistinguishable - do not use a bare scalar where "absent" must be expressible. |
 | Arrow record batch | An ordered row set with a declared schema; the batch boundary is a transport artifact and carries no meaning. |
-
-## Resolved
-
-- **Decoder output form, and naive-vs-UTC encoding -> no longer on this wire.**
-  Both were settled for a decoder that returned Arrow batches to the host
-  (ADR-0012, ADR-0013). A method now publishes UTC `openphase.v1` batches to its
-  sink (ADR-0021), and both records are superseded.

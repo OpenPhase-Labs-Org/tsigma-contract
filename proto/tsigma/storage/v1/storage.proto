@@ -5,7 +5,7 @@
 //
 // [DESIGN-CHECK: connection model. This service is written with the host
 // calling the plugin. Under PROTOCOL.md every plugin dials the host and the
-// host serves each subsystem's service (ADR-0026), so this service is still to
+// host serves each subsystem's service (ADR-0007), so this service is still to
 // be written to that model: whether the storage plugin keeps one long-lived
 // stream or holds a stream plus ordinary calls is open. Do not pick.]
 //

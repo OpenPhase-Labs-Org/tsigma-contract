@@ -4,12 +4,12 @@
 // TSIGMA Contract - Method subsystem (ingestion: collect and decode).
 //
 // Trust posture: UNTRUSTED-VENDOR-OK. A method is ONE component that collects
-// a device format and decodes it (ADR-0020). TSIGMA calls a polling method a
+// a device format and decodes it (ADR-0021). TSIGMA calls a polling method a
 // poller. There is one method per device type, e.g. one for Q-Free MaxTime
 // controllers; it may be TSIGMA's own, a vendor's own, or one that wraps a
 // vendor's executable.
 //
-// CONNECTION (ADR-0026, ADR-0027): the method dials the host. The host serves
+// CONNECTION (ADR-0007, ADR-0023): the method dials the host. The host serves
 // MethodService; the method is its client. Whether the operator or the host
 // starts the method's process does not change the connection. The method
 // authenticates with a bearer token in the `authorization` call metadata
@@ -35,10 +35,10 @@
 // it learns which endpoints to route.
 //
 // OUTPUT: decoded events go to the SINK the host names in the FullAssignment
-// (ADR-0021), never back up this stream. The method converts event times to
+// (ADR-0022), never back up this stream. The method converts event times to
 // UTC using each endpoint's source_timezone.
 //
-// STATE (ADR-0022, ADR-0027): the method holds no database and no store. The
+// STATE (ADR-0024, ADR-0023): the method holds no database and no store. The
 // host sends each endpoint's last high-water mark in the assignment. Between
 // collections the method keeps, in memory only, the mark its last collection
 // reached and collects next from it; any assignment from the host for that
@@ -53,7 +53,7 @@
 // change by delta, so no message grows with the whole fleet.
 //
 // Per-subsystem versioning: v1, independently versioned from the other
-// subsystems (ADR-0004). Self-contained; depends only on well-known protobuf
+// subsystems (ADR-0009). Self-contained; depends only on well-known protobuf
 // types.
 
 syntax = "proto3";
@@ -118,7 +118,7 @@ message Hello {
   string description = 3;
   // Version of this method build, for operators and logs. It is never
   // published with a batch: provenance carries no software, firmware or build
-  // version (ADR-0021).
+  // version (ADR-0022).
   string version = 4;
   // Marks collected but not yet reported, at most one per endpoint.
   repeated MarkReport held_marks = 5;
@@ -191,7 +191,7 @@ message Endpoint {
   DeviceType device_type = 3;
 
   // IANA zone name of the device's clock, e.g. "America/New_York". The method
-  // converts every event time to UTC with it before publishing (ADR-0021).
+  // converts every event time to UTC with it before publishing (ADR-0022).
   string source_timezone = 4;
 
   // Where the last accepted collection left off. Unset on the first
@@ -254,7 +254,7 @@ message HighWaterMark {
   optional uint64 last_event_sequence = 6;
 }
 
-// Sink names where a method publishes its decoded events (ADR-0021). The host
+// Sink names where a method publishes its decoded events (ADR-0022). The host
 // chooses it; the method does not. New destinations are added as new oneof
 // members, so a method built before one existed rejects it rather than
 // misrouting.
@@ -282,7 +282,7 @@ message Sink {
 // collection publishes as many as it needs. Every publish is acknowledged by
 // JetStream before the mark that covers it is reported.
 //
-// Provenance (ADR-0021): every message carries the NATS headers
+// Provenance (ADR-0022): every message carries the NATS headers
 // `Tsigma-Method` (the collection method, e.g. "http_pull"), `Tsigma-Decoder`
 // (the decoder, e.g. "maxtime") and `OpenPhase-Version` (the OpenPhase
 // protocol version, e.g. "1.1.1"). A decode-failure message also carries
@@ -308,7 +308,7 @@ message JetStreamSink {
 //
 // [DESIGN-CHECK: HostSink transport. The host as a sink is decided; how the
 // events reach it is not - a host-served call on the method's own connection
-// (ADR-0026), or another stream - and neither is the payload form. Do not
+// (ADR-0007), or another stream - and neither is the payload form. Do not
 // pick.]
 message HostSink {
   // Where and how to reach the host as a sink. Free-form (see Sink).
