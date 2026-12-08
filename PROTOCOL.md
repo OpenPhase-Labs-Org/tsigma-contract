@@ -1,6 +1,6 @@
 # Plugin Wire Protocol
 
-> **Status: draft** ([ADR-0026](adr/0026-every-plugin-dials-the-host.md), proposed).
+> **Status: draft** ([ADR-0007](adr/0007-every-plugin-dials-the-host.md), proposed).
 > Nothing uses this contract yet, and it changes in place. `tsigma.method.v1` is
 > written to this protocol; the notify, auth, storage and metric services are still
 > to be written to it.
@@ -76,7 +76,7 @@ stream drops reconnects, with backoff.
 - **Wire protocol.** The connection carries no version of its own. A plugin dials the
   host and calls its subsystem's service.
 - **Subsystem contracts.** Each subsystem's `.proto` package is independently versioned
-  ([ADR-0004](adr/0004-per-subsystem-versioning.md)). The package a plugin calls is the
+  ([ADR-0009](adr/0009-per-subsystem-versioning.md)). The package a plugin calls is the
   contract version it speaks. The host serves the versions it supports; a call to one it
   does not serve fails with `UNIMPLEMENTED`.
 
@@ -89,7 +89,7 @@ repurpose a tag.
 carries file bytes or rows is streamed in bounded chunks or Arrow record batches, sized
 well under the cap. Ingested events do not cross the plugin connection at all: a method
 publishes them to its sink
-([ADR-0021](adr/0021-method-publishes-to-the-sink-it-is-given.md)).
+([ADR-0022](adr/0022-method-publishes-to-the-sink-it-is-given.md)).
 
 ## 6. Trust posture (uniform boundary, non-uniform posture)
 
@@ -102,8 +102,7 @@ posture** is not (each `.proto` preamble in `proto/` states its own):
   endpoints, its sink, its high-water marks. An arbitrary vendor binary is
   therefore safe to load.
 - **Contained by what it owns:** metric. A metric plugin, and the reports it
-  serves, reaches only the events it declared and its own namespace (ADR-0007,
-  amended).
+  serves, reaches only the events it declared and its own namespace (ADR-0011).
 - **Privileged - first-party or DOT-sanctioned only:** auth and storage. These are
   trust *roots* mediation cannot contain (auth **asserts identity**; storage
   **holds the data**).
@@ -137,6 +136,8 @@ trust root protected only by operator discipline is not protected.
 
 ## Host data services
 
-A plugin that reads data through the host, such as the consume-side data plane
-([ADR-0006](adr/0006-broker-consume-side-data-plane.md)), calls those services on the
-same connection, as ordinary host-served calls.
+What a plugin needs from the host - an auth provider's session, provisioning and
+audit callbacks, for example - it calls on the same connection, as ordinary
+host-served calls ([ADR-0010](adr/0010-no-host-data-to-plugins.md)). They take typed
+keys and typed facts, never a query
+([ADR-0016](adr/0016-no-query-crosses-to-a-plugin.md)).

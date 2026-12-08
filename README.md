@@ -25,10 +25,10 @@ organisation's build. The ecosystem does not fragment when someone forks.
 
 | Piece | File(s) | Purpose |
 |-------|---------|---------|
-| Plugin wire protocol (draft) | [`PROTOCOL.md`](PROTOCOL.md) | every plugin dials the host; host-started or operator-started is a deployment choice (ADR-0026) - address and token, authentication, liveness, shutdown, versions |
+| Plugin wire protocol (draft) | [`PROTOCOL.md`](PROTOCOL.md) | every plugin dials the host; host-started or operator-started is a deployment choice (ADR-0007) - address and token, authentication, liveness, shutdown, versions |
 | Wire-type conventions | [`TYPES.md`](TYPES.md) | Apache Arrow IPC for bulk/tabular; protobuf for structured/small; no language-native serialization on the wire |
 | Per-subsystem service contracts | [`proto/`](proto/) | one `.proto` package per **wire** plugin subsystem: method, auth, notify, storage, metric (five). A metric plugin also serves the reports read from its data. Validation is core to the host - see below. |
-| Metric modules | [`adr/0024`](adr/0024-metric-modules-are-webassembly-for-the-browser.md) | browser-side metrics are WebAssembly modules, not a wire subsystem: events in and points out as Arrow IPC |
+| Metric modules | [`adr/0026`](adr/0026-metric-modules-are-webassembly-for-the-browser.md) | browser-side metrics are WebAssembly modules, not a wire subsystem: events in and points out as Arrow IPC |
 | Sensor payloads | [`proto/tsigma/sensor/v1/`](proto/tsigma/sensor/v1/) | bus payloads for roadside sensors, not a service: `SpeedEventBatch` carries per-vehicle speeds as observed |
 | Version | [`VERSION`](VERSION) | the contract's SemVer |
 
@@ -85,7 +85,7 @@ RPCs themselves.
 
 - The **contract** carries its own SemVer (see `VERSION`). Message evolution
   follows proto rules: add fields, never renumber or repurpose a tag.
-- Each **subsystem** is versioned by its `.proto` package (ADR-0004). The plugin
+- Each **subsystem** is versioned by its `.proto` package (ADR-0009). The plugin
   wire protocol ([`PROTOCOL.md`](PROTOCOL.md)) carries no version of its own.
 - This artifact lives as its **own standalone repository**, separate from any
   host's codebase, and is **published** under MPL-2.0 by OpenPhase-Labs.
@@ -95,9 +95,9 @@ RPCs themselves.
 **DRAFT.** The governance, the plugin wire protocol, the wire-type conventions,
 all **five wire subsystem contracts** (`method`, `notify`, `auth`, `storage`,
 `metric`), and the **27 contract ADRs** ([`adr/`](adr/)) are authored,
-and the `.proto` set builds and lints clean (ADR-0019). `method` is written to the
+and the `.proto` set builds and lints clean (ADR-0020). `method` is written to the
 plugin wire protocol; `notify`, `auth`, `storage` and `metric` are still to be
-written to it (ADR-0026).
+written to it (ADR-0007).
 
 It stays draft until a TSIGMA host implements it. A contract is proven by a host
 built against it, not by the completeness of its own documents - so the version
@@ -106,11 +106,11 @@ change is still legitimate. The checks above exist to make breakage
 **intentional**, not impossible.
 
 Open items are flagged in-file: the privileged-tier enforcement mechanism
-(ADR-0016), the auth login-flow transport's final shape (ADR-0017, leaning shape
-a), release mechanics - publishing, tagging, CI (ADR-0019), the open
-`[DESIGN-CHECK]`s in `method.proto` (ADR-0021, ADR-0027) and `PROTOCOL.md`
-(ADR-0026), and the metric module's export
-names and memory conventions (ADR-0024).
+(ADR-0017), the auth login-flow transport's final shape (ADR-0018, leaning shape
+a), release mechanics - publishing, tagging, CI (ADR-0020), the open
+`[DESIGN-CHECK]`s in `method.proto` (ADR-0022, ADR-0023) and `PROTOCOL.md`
+(ADR-0007), and the metric module's export
+names and memory conventions (ADR-0026).
 
 ## License
 

@@ -22,7 +22,7 @@ where the two differ, this file wins.
 ## The three gates
 
 Every change to a `.proto` must pass all three before you open a pull request
-([0019](adr/0019-buf-as-verification-toolchain.md)):
+([0020](adr/0020-buf-as-verification-toolchain.md)):
 
 ```
 buf build                                    # the set parses and resolves
@@ -47,15 +47,16 @@ avoided shipping a silent incompatibility.
 ## Decisions are recorded, not just made
 
 Design decisions live in [`adr/`](adr/). If your change alters a decision, or
-makes one, it needs a record — a new ADR, or an amendment to the existing one.
-Read [`adr/README.md`](adr/README.md) for the format before writing either.
+makes one, it needs a record. Records 0001 to 0005 say how records work; read
+them before writing one.
 
 Three conventions that catch people out:
 
-- **Amending keeps the original Context and Decision** and adds a dated
-  `## Amendment` section. But **Consequences are rewritten in place** to describe
-  the surface as it now stands. A Consequences section still describing the
-  pre-amendment surface is a defect, not history.
+- **A proposed record is edited in place.** While the contract is a draft, change
+  the record that holds the decision so it states the decision as it now stands.
+  Do not add amendment sections, supersede notes or an account of earlier drafts.
+  Once a record is accepted it is never rewritten; a new record supersedes it
+  ([0004](adr/0004-a-record-changes-in-place-until-accepted.md)).
 - **Records must be self-contained.** A record's reasoning has to hold for
   someone who has only this repository. Do not justify a decision by pointing at
   an implementation — implementations get replaced, and the record goes stale
@@ -63,7 +64,9 @@ Three conventions that catch people out:
 - **Name an external artifact, never locate it.** No repository URLs, hosts,
   accounts or filesystem paths; they break the moment the thing moves.
 
-The `.proto` files and the prose docs cite ADRs. ADRs never cite them back.
+The `.proto` files and the prose docs cite ADRs. An ADR names a contract file only
+when the decision is about it, and never links to one
+([0005](adr/0005-records-cite-nothing-outward.md)).
 
 ---
 
@@ -74,29 +77,29 @@ ADR proposing to reverse a decision — which is welcome, but it is a different
 conversation and it comes first.
 
 - **No message approaches the gRPC cap, and the cap is never raised**
-  ([0009](adr/0009-never-send-max.md)). Any RPC carrying file bytes or returning
+  ([0013](adr/0013-never-send-max.md)). Any RPC carrying file bytes or returning
   rows streams instead: bounded chunks in, bounded Arrow batches out. If you are
   adding an RPC that could carry an unbounded payload, it streams.
 - **Arrow for bulk and tabular, protobuf for structured and small, and no
   language-native serialization on the wire**
-  ([0008](adr/0008-wire-types-arrow-protobuf.md)). A host-native table object
+  ([0012](adr/0012-wire-types-arrow-protobuf.md)). A host-native table object
   never crosses the boundary.
 - **Subsystems are versioned independently**
-  ([0004](adr/0004-per-subsystem-versioning.md)). A breaking `method/v2` must
+  ([0009](adr/0009-per-subsystem-versioning.md)). A breaking `method/v2` must
   not invalidate anyone's `metric` plugins. No `.proto` here imports another
   subsystem's `.proto` — that coupling is what the per-subsystem split exists to
   prevent, so duplicate the enum rather than import it.
 - **A plugin gets no database credentials and no schema** for the host's data
-  ([0006](adr/0006-broker-consume-side-data-plane.md)). A metric plugin holds
+  ([0010](adr/0010-no-host-data-to-plugins.md)). A metric plugin holds
   credentials for its own namespace only
-  ([0023](adr/0023-metric-plugins-own-their-data-and-are-fed-committed-batches.md)).
+  ([0025](adr/0025-metric-plugins-own-their-data-and-are-fed-committed-batches.md)).
 - **No vendor-composed query crosses the boundary**
-  ([0015](adr/0015-broker-queries-parameterized.md)). Consume-side services take
+  ([0016](adr/0016-no-query-crosses-to-a-plugin.md)). Host-served calls take
   typed keys and typed facts. If you find yourself adding a field that carries a
   fragment of a query, stop.
 - **Validation and the integrity spine are host-core**
-  ([0010](adr/0010-integrity-spine-ownership.md),
-  [0011](adr/0011-validation-is-core.md)). Do not add a surface that lets an
+  ([0014](adr/0014-integrity-spine-ownership.md),
+  [0015](adr/0015-validation-is-core.md)). Do not add a surface that lets an
   untrusted plugin supply decoded events, identity, or validation metadata.
 
 ---
@@ -104,7 +107,7 @@ conversation and it comes first.
 ## Trust tier matters for what you are touching
 
 The wire boundary is uniform; the trust posture is not
-([0007](adr/0007-trust-tiers.md)).
+([0011](adr/0011-trust-tiers.md)).
 
 - **Contained by what it owns** — `metric`. It can damage only its own
   namespace; ask what a plugin could do to it with the surface you are adding.
@@ -130,7 +133,7 @@ The prose is normative here, not decoration.
 
 If you change a `.proto`, update whichever of these describes it, **in the same
 change**. A document describing the previous shape is worse than no document,
-because it is believed. If you add or amend an ADR, add its row to the index —
+because it is believed. If you add or change an ADR, keep its row in the index current —
 and an index that lists a record that does not exist, or omits one that does, is
 its own defect.
 
@@ -143,6 +146,6 @@ its own defect.
 - [ ] Field numbers unchanged; nothing renumbered, nothing reused
 - [ ] No subsystem `.proto` imports another subsystem's `.proto`
 - [ ] Prose docs updated in the same change
-- [ ] An ADR added or amended if this alters a decision; the index row matches
+- [ ] An ADR added or edited if this alters a decision; the index row matches
 - [ ] For `auth` or `storage`, the security argument is stated explicitly
 - [ ] The description explains the *why*
