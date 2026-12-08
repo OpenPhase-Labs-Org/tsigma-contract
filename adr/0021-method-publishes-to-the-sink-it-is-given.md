@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-13
+- Amended: 2026-12-07 - provenance headers carry no software, firmware or build version; only the OpenPhase protocol version
 
 ## Context
 
@@ -41,12 +42,24 @@ Supersedes [0012](0012-time-semantics-declared-at-describe.md) and
   are correct when they leave the method, so no subscriber has to know a
   format's time convention.
 
+## Amendment (2026-12-07): provenance carries no build version
+
+Provenance in NATS headers names the collection method (`Tsigma-Method`) and the
+decoder (`Tsigma-Decoder`), and carries the OpenPhase protocol version the
+batch is encoded in (`OpenPhase-Version`, e.g. `1.1.0`). A message on the
+decode-failure subject also carries the reason (`Tsigma-Failure`). No header
+carries a software, firmware or build version - of the method, its decoder, or
+the controller. A method's own build version (`DescribeResponse.version`) is for
+operators and logs, and is never published with a batch.
+
 ## Consequences
 
 - No event payload crosses the plugin connection; the method surface is
   structured protobuf only.
 - `TimeSemantics`, `OutputKind`, `FileMetadata` and the Arrow event schemas are
   gone from the contract.
+- Provenance identifies who produced a batch (method and decoder) and the
+  protocol version it is encoded in, never which build produced it.
 - Validation runs where events are consumed, not between decode and publish.
   A subscriber other than the host receives events unvalidated.
 - Open: whether the host assigns subjects, the shape of the host sink, and how
