@@ -3,6 +3,12 @@
 
 // TSIGMA Contract - Notification subsystem.
 //
+// [DESIGN-CHECK: connection model. This service is written with the host
+// calling the plugin. Under PROTOCOL.md every plugin dials the host and the
+// host serves each subsystem's service (ADR-0026), so this service is still to
+// be written to that model: whether the notify plugin keeps one long-lived
+// stream or holds a stream plus ordinary calls is open. Do not pick.]
+//
 // Trust posture: UNTRUSTED-VENDOR-OK. A notification provider is an output-only
 // sink (email, Slack, Teams, PagerDuty, ...). It receives no DB credentials and
 // uses no consume-side broker services; the host hands it a single, fully-formed,
@@ -35,9 +41,9 @@
 //     invoking the provider. A suppressed alert is simply never sent. The
 //     provider therefore has no suppression hook and no suppression-query
 //     broker callback - it must not re-implement or be consulted for it.
-// Because nothing is needed back from the host, this subsystem defines no
-// GRPCBroker services (PROTOCOL.md section 4: broker services are defined only
-// where a subsystem needs them; pure sinks use none).
+// Because nothing is needed back from the host, this subsystem defines no host
+// data services (PROTOCOL.md "Host data services": they are defined only where
+// a subsystem needs them; pure sinks use none).
 //
 // Wire types (see TYPES.md): notifications are small and structured -> protobuf
 // only. There is no bulk/tabular payload here, so NO Apache Arrow and no

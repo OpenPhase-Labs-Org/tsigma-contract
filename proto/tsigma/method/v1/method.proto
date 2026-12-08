@@ -107,10 +107,10 @@ message ConnectResponse {
 // Hello opens a stream. It describes the method and carries the marks it
 // collected but could not report while its previous stream was down.
 //
-// [DESIGN-CHECK: method readiness. v1 had a HealthCheck reporting whether a
-// LISTENER's socket or subscription was live while the process was still up.
-// Whether this stream carries that as a message on this stream, leaves it to logs and
-// notifications, or drops it is open. Do not pick.]
+// [DESIGN-CHECK: method readiness. A LISTENER's socket or subscription can be
+// down while its process and stream are up. Whether the method reports that
+// as a message on this stream, leaves it to logs and notifications, or does
+// not report it is open. Do not pick.]
 message Hello {
   // The method's registry name, e.g. "maxtime_http".
   string name = 1;

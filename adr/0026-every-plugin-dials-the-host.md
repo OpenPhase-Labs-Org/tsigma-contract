@@ -61,7 +61,16 @@ Supersedes [0002](0002-freeze-wire-protocol.md).
   takes the poller's coordination stream ([0027](0027-the-method-dials-the-host-and-is-assigned-its-devices.md)).
 - The host's consume-side broker services ([0006](0006-broker-consume-side-data-plane.md))
   become ordinary host-served calls on the plugin's own connection.
-- The vendored `go-plugin` protos are not part of the wire protocol.
+- The vendored `go-plugin` protos are removed, and `VERSION` pins no wire-protocol
+  version.
+- On acceptance this record amends [0004](0004-per-subsystem-versioning.md) (there is
+  no handshake version; each subsystem is versioned by its package),
+  [0005](0005-multi-contract-binaries-stay-separate.md) (a binary implementing several
+  subsystems dials each subsystem's service),
+  [0006](0006-broker-consume-side-data-plane.md) (host data services are called on the
+  plugin's own connection, not through `go-plugin`'s broker) and
+  [0019](0019-buf-as-verification-toolchain.md) (there are no vendored protos to exclude
+  from lint).
 - Open: the environment variable names and token format for host-started plugins;
   whether each subsystem uses one long-lived stream or several calls; how graceful
   shutdown is signalled; TLS and credential requirements for plugins that run on other

@@ -3,6 +3,12 @@
 
 // TSIGMA Contract - Auth subsystem.
 //
+// [DESIGN-CHECK: connection model. This service is written with the host
+// calling the plugin. Under PROTOCOL.md every plugin dials the host and the
+// host serves each subsystem's service (ADR-0026), so this service is still to
+// be written to that model: whether the auth plugin keeps one long-lived stream
+// or holds a stream plus ordinary calls is open. Do not pick.]
+//
 // Trust posture: PRIVILEGED - first-party or DOT-sanctioned ONLY. Auth is a
 // trust ROOT: the provider ASSERTS IDENTITY (it decides who a request is). The
 // broker-mediation that contains an untrusted method/report (crash
@@ -38,7 +44,8 @@
 //   - auth-audit writes the audit record, which must not be forgeable by the
 //     component being audited.
 // A provider therefore consumes more than an untrusted plugin does - but only
-// these host-mediated calls, never DB credentials or schema (PROTOCOL.md s4).
+// these host-mediated calls, never DB credentials or schema (PROTOCOL.md
+// "Host data services").
 //
 // HOW THIS MAPS TO A WIRE PLUGIN (the ambiguity). The frozen wire protocol is
 // gRPC, but the provider boundary is an HTTP handler, not a gRPC service.
@@ -117,9 +124,10 @@ service AuthProviderService {
   //       boundary rather than choosing a transport for it, and would require
   //       the host to model every provider's flow. Not adopted.
   //
-  //   (c) Provider listens on its own host:port (handshake ADDRESS) and the
-  //       host reverse-proxies /api/v1/auth/ to it. Closest to a native HTTP
-  //       handler shape but partly steps outside the gRPC-only wire model.
+  //   (c) Provider listens on its own host:port and the host reverse-proxies
+  //       /api/v1/auth/ to it. Closest to a native HTTP handler shape, but a
+  //       plugin under PROTOCOL.md opens no port, and it steps outside the
+  //       gRPC-only wire model.
   //
   // Shapes (b)/(c) are retained at the bottom of this file under
   // "ALTERNATIVES: login-flow transport" as flagged drafts.
@@ -229,8 +237,8 @@ message ExternalClaims {
 }
 
 // ===========================================================================
-// CONSUME-SIDE broker callbacks: plugin -> HOST-served services (over the same
-// go-plugin GRPCBroker connection; see PROTOCOL.md section 4). A privileged
+// CONSUME-SIDE callbacks: plugin -> HOST-served services (on the plugin's own
+// connection; see PROTOCOL.md "Host data services"). A privileged
 // provider legitimately calls back into these CORE services on a successful
 // login. This grants exactly three capabilities and no more.
 //
