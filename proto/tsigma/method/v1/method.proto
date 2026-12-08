@@ -285,7 +285,7 @@ message Sink {
 // Provenance (ADR-0021): every message carries the NATS headers
 // `Tsigma-Method` (the collection method, e.g. "http_pull"), `Tsigma-Decoder`
 // (the decoder, e.g. "maxtime") and `OpenPhase-Version` (the OpenPhase
-// protocol version, e.g. "1.1.0"). A decode-failure message also carries
+// protocol version, e.g. "1.1.1"). A decode-failure message also carries
 // `Tsigma-Failure` (the reason), and its data is the bytes as received. No
 // header carries a software, firmware or build version. Undecodable bytes are
 // never dropped.

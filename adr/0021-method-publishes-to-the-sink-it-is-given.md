@@ -46,7 +46,7 @@ Supersedes [0012](0012-time-semantics-declared-at-describe.md) and
 
 Provenance in NATS headers names the collection method (`Tsigma-Method`) and the
 decoder (`Tsigma-Decoder`), and carries the OpenPhase protocol version the
-batch is encoded in (`OpenPhase-Version`, e.g. `1.1.0`). A message on the
+batch is encoded in (`OpenPhase-Version`, e.g. `1.1.1`). A message on the
 decode-failure subject also carries the reason (`Tsigma-Failure`). No header
 carries a software, firmware or build version - of the method, its decoder, or
 the controller. A method's own build version (`DescribeResponse.version`) is for
