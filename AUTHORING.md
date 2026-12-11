@@ -32,7 +32,7 @@ If the host refuses you:
 - `UNAUTHENTICATED`: the token is missing or unknown. Fix the configuration;
   retrying will not help.
 - `PERMISSION_DENIED`: the token is known but may not act as this subsystem (or,
-  for a method, is bound to no device type).
+  for a method, is bound to a different method id than the one you sent in `Hello`).
 - `UNIMPLEMENTED`: the host does not serve the subsystem version you call
   (PROTOCOL.md section 5).
 
@@ -40,10 +40,17 @@ If the host refuses you:
 
 Your identity comes from your token, never from anything you send. The operator
 issues the token, and it says which subsystem you may call and, for a method, which
-device type you serve. The host assigns a method only devices of that type.
+method id you are. Each running instance gets its own token; instances of the same
+method share the method id. The host assigns a method only the devices whose method id is its
+own.
 
-What you send in a message (a method's `Hello`, for example) describes you to
-operators and logs. It does not change what you are allowed to do.
+A method takes its method id as a setting, alongside the host address and its token,
+from an environment variable, a config file or a command-line flag. The operator
+chooses the id; do not hard-code one. A method sends it in `Hello`, and the host
+refuses the stream when it is not the token's.
+
+Everything else you send in a message (the rest of a method's `Hello`, for example)
+describes you to operators and logs. It does not change what you are allowed to do.
 
 ## 3. Your subsystem
 
@@ -52,7 +59,7 @@ operators and logs. It does not change what you are allowed to do.
 
 One `Connect` stream carries everything.
 
-- **You send `Hello` first:** your name, execution mode, description and build
+- **You send `Hello` first:** your method id, execution mode, description and build
   version, and any marks you collected but could not report while you were
   disconnected (`held_marks`).
 - **The host sends one `FullAssignment`:** your endpoints and the `Sink` you
@@ -145,7 +152,7 @@ The operator registers a plugin by issuing its token. That registration is
 host-specific and not part of this contract, but every host needs the same facts:
 
 - a name, unique among that host's plugins;
-- which subsystem it calls and, for a method, which device type it serves;
+- which subsystem it calls and, for a method, its method id;
 - whether the host starts its process (and the command to run) or the operator
   does.
 
@@ -160,7 +167,7 @@ held  = []                                  # marks not yet reported
 
 loop forever:
     stream = MethodService(conn).Connect(metadata = md)
-    stream.send(Hello(name = "acme_http",
+    stream.send(Hello(method_id = config.method_id,
                       execution_mode = EXECUTION_MODE_POLLING,
                       version = BUILD_VERSION, held_marks = held))
     held = []

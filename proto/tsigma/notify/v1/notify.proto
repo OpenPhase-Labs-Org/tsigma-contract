@@ -62,7 +62,7 @@ package tsigma.notify.v1;
 
 import "google/protobuf/struct.proto";
 
-option go_package = "github.com/OpenPhase-Labs/tsigma-contract/gen/go/tsigma/notify/v1;notifyv1";
+option go_package = "github.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/notify/v1;notifyv1";
 
 // NotifyService is implemented by a notification-provider plugin and called by the
 // host. All RPCs are host -> plugin (implement-side); a provider uses no

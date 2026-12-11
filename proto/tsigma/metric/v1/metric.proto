@@ -63,7 +63,7 @@ package tsigma.metric.v1;
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
-option go_package = "github.com/OpenPhase-Labs/tsigma-contract/gen/go/tsigma/metric/v1;metricv1";
+option go_package = "github.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/metric/v1;metricv1";
 
 // ===========================================================================
 // IMPLEMENT-SIDE (host -> plugin)
