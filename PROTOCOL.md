@@ -31,12 +31,13 @@ own.
 
 Every call carries the token in the call metadata as `authorization: Bearer <token>`.
 The host maps the token to the plugin's identity and to what it may do: which subsystem
-it may call and, for a method, which device type it serves. The plugin's identity never
-comes from a message field.
+it may call and, for a method, which instance it is and which method id it has. The plugin's identity never comes
+from a message field; a method's `Hello.method_id` is checked against the token, never
+trusted on its own.
 
 - An unknown or missing token: the call fails with `UNAUTHENTICATED`.
-- A known token not allowed to call that subsystem, or (for a method) bound to no device
-  type: the call fails with `PERMISSION_DENIED`.
+- A known token not allowed to call that subsystem, or (for a method) bound to a method
+  id other than the one its `Hello` sends: the call fails with `PERMISSION_DENIED`.
 
 The token never appears in logs, in errors returned to the plugin, or in anything the
 plugin publishes.

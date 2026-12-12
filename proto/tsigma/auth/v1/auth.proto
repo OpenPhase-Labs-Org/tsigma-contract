@@ -66,7 +66,7 @@ package tsigma.auth.v1;
 
 import "google/protobuf/timestamp.proto";
 
-option go_package = "github.com/OpenPhase-Labs/tsigma-contract/gen/go/tsigma/auth/v1;authv1";
+option go_package = "github.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/auth/v1;authv1";
 
 // ===========================================================================
 // IMPLEMENT-SIDE: host -> plugin. The host calls these on the provider.

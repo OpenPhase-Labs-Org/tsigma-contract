@@ -19,16 +19,24 @@ where the two differ, this file wins.
 
 ---
 
-## The three gates
+## The four gates
 
-Every change to a `.proto` must pass all three before you open a pull request
+Every change to a `.proto` must pass all four before you open a pull request
 ([0020](adr/0020-buf-as-verification-toolchain.md)):
 
 ```
 buf build                                    # the set parses and resolves
 buf lint                                     # naming and layout conform
 buf breaking --against '.git#branch=main'    # no wire- or JSON-breaking change
+buf generate                                 # regenerate the published Go code
+git diff --exit-code gen/ go.mod go.sum      # ...and commit it with the .proto change
 ```
+
+`buf generate` uses `protoc-gen-go` v1.36.6 and `protoc-gen-go-grpc` v1.5.1 from
+your `PATH`. Use exactly those versions: each writes its version into the files it
+generates, so another version shows up as a diff in every file. Commit the
+regenerated `gen/go/` in the same change as the `.proto` edit; the last command
+passes only when nothing is left to commit.
 
 `buf breaking` is the one that matters. `protoc` proves a file compiles; it
 cannot tell you that a field number was reused or a message renamed — which is
@@ -143,6 +151,7 @@ its own defect.
 
 - [ ] `buf build`, `buf lint`, and `buf breaking` all pass — or the break is
       deliberate and the description says what implementers must do
+- [ ] `gen/go/` regenerated and committed with the `.proto` change
 - [ ] Field numbers unchanged; nothing renumbered, nothing reused
 - [ ] No subsystem `.proto` imports another subsystem's `.proto`
 - [ ] Prose docs updated in the same change

@@ -5,19 +5,29 @@
 //
 // Trust posture: UNTRUSTED-VENDOR-OK. A method is ONE component that collects
 // a device format and decodes it (ADR-0021). TSIGMA calls a polling method a
-// poller. There is one method per device type, e.g. one for Q-Free MaxTime
+// poller. A method serves one kind of device, e.g. Q-Free MaxTime
 // controllers; it may be TSIGMA's own, a vendor's own, or one that wraps a
 // vendor's executable.
+//
+// SETTINGS: every method takes three settings from the operator, by
+// environment variable, config file or command-line flag: the host address
+// to dial, its token, and its method id. The method id is a plain string the
+// operator chooses, e.g. "maxtime_v1"; it is not fixed by the method's author.
 //
 // CONNECTION (ADR-0007, ADR-0023): the method dials the host. The host serves
 // MethodService; the method is its client. Whether the operator or the host
 // starts the method's process does not change the connection. The method
 // authenticates with a bearer token in the `authorization` call metadata
-// ("Bearer <token>"). Its identity and its device type come from the token,
-// never from a message field:
+// ("Bearer <token>"). Each running instance has its own token, which names
+// that instance and binds it to one method id; the instances of one method
+// share its method id and differ by token. The method sends its method id in
+// Hello:
 //   - an unknown token ends the stream with UNAUTHENTICATED;
-//   - a token with no device type ends it with PERMISSION_DENIED.
-// The host assigns a method only devices of its token's type.
+//   - a Hello whose method_id is not the one the token is bound to ends it
+//     with PERMISSION_DENIED, naming both ids.
+// The host assigns a method only the devices whose method id is its own. Each
+// method id serves one kind of device; a device takes its kind's method id
+// unless the operator gives that device another.
 //
 // THE STREAM: the method opens one Connect stream and keeps it open.
 //   - Method -> host: Hello first, then a MarkReport after each collection
@@ -64,7 +74,7 @@ import "google/protobuf/duration.proto";
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
-option go_package = "github.com/OpenPhase-Labs/tsigma-contract/gen/go/tsigma/method/v1;methodv1";
+option go_package = "github.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/method/v1;methodv1";
 
 // ===========================================================================
 // HOST-SERVED (method -> host)
@@ -112,8 +122,9 @@ message ConnectResponse {
 // as a message on this stream, leaves it to logs and notifications, or does
 // not report it is open. Do not pick.]
 message Hello {
-  // The method's registry name, e.g. "maxtime_http".
-  string name = 1;
+  // The method id the operator configured this method with, e.g.
+  // "maxtime_v1". It must equal the id the token is bound to.
+  string method_id = 1;
   ExecutionMode execution_mode = 2;
   string description = 3;
   // Version of this method build, for operators and logs. It is never
@@ -180,7 +191,7 @@ message Endpoint {
   string device_id = 1;
 
   // The device's complete collection config, already resolved and decrypted:
-  // its device type's defaults with the device's own settings on top. Struct
+  // the defaults for its kind of device with its own settings on top. Struct
   // preserves the JSON types of the original block (port:number,
   // use_tls:bool, file_extensions:list); the method reads it into its own
   // typed config and fails the collection on a missing or wrong-typed key

@@ -44,11 +44,23 @@ loads no binary. See PROTOCOL.md section 6.
 
 Hosts and plugins **codegen from this artifact**; none keeps a private copy.
 
-Generate service stubs with whatever protobuf/gRPC codegen your language provides
-(`protoc-gen-go` / `protoc-gen-go-grpc`, `grpcio-tools`, and their equivalents
-elsewhere). A host serves the generated services; a plugin dials the host as a
-gRPC client of them ([`PROTOCOL.md`](PROTOCOL.md)). No helper library is needed on
-either side.
+**Go:** import the generated code this repository publishes, never a copy of your
+own:
+
+```
+go get github.com/OpenPhase-Labs-Org/tsigma-contract
+import methodv1 "github.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/method/v1"
+```
+
+Go registers every message by name when a program starts, so a host, a plugin and any
+library they share must all use the same generated packages
+([0020](adr/0020-buf-as-verification-toolchain.md)).
+
+**Every other language:** generate service stubs with whatever protobuf/gRPC codegen
+your language provides (`grpcio-tools` and its equivalents elsewhere).
+
+A host serves the generated services; a plugin dials the host as a gRPC client of
+them ([`PROTOCOL.md`](PROTOCOL.md)). No helper library is needed on either side.
 
 Interoperability is enforced **by construction** (one source, many codegens), not
 by vigilance.
@@ -62,11 +74,12 @@ repository root:
 buf build      # the .proto set parses and resolves
 buf lint       # naming and layout conform to the protobuf standard
 buf breaking --against '.git#branch=main'   # no wire- or JSON-breaking change
+buf generate && git diff --exit-code gen/   # the published Go code matches the .proto files
 ```
 
 `buf breaking` is the one that matters most. Message evolution here is additive
 by rule - add fields, never renumber or repurpose a tag - and that rule is worth
-no more than the check that enforces it. Run all three before proposing a change
+no more than the check that enforces it. Run all four before proposing a change
 to any `.proto`.
 
 ## A vendor plugin

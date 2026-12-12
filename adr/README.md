@@ -33,7 +33,7 @@ is edited in place until it is accepted
 | [0017](0017-privileged-tier-enforcement.md) | Privileged-tier enforcement mechanism | Open |
 | [0018](0018-auth-login-flow-transport.md) | Auth login-flow transport over the gRPC wire (HTTP-over-gRPC) | Proposed (leaning shape a) |
 | [0019](0019-report-view-model-richness.md) | Report view-model richness: minimal for now | Proposed (minimal for now) |
-| [0020](0020-buf-as-verification-toolchain.md) | `buf` is the contract's verification toolchain; code generation stays with the consumer | Proposed |
+| [0020](0020-buf-as-verification-toolchain.md) | `buf` is the contract's verification toolchain, and the contract publishes its Go code | Proposed |
 | [0021](0021-a-method-collects-and-decodes.md) | A method collects and decodes as one component; there is no decoder subsystem | Proposed |
 | [0022](0022-method-publishes-to-the-sink-it-is-given.md) | A method publishes decoded events, in UTC, to the sink the host names | Proposed |
 | [0023](0023-a-method-is-assigned-its-devices-over-one-stream.md) | A method dials the host and is assigned its devices over one stream | Proposed |
