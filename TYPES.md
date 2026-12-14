@@ -31,15 +31,15 @@ the sink its request names (ADR-0022), as `openphase.v1` batches with event
 times already converted to UTC using the endpoint's `source_timezone`. There is
 therefore no Arrow event schema and no time-semantics key in this contract.
 
-A method publishes only `event_time / event_code / event_param` per event, plus
-provenance. The **host** attaches identity and integrity metadata when it
-consumes them; this row is **not** a plugin output, shown here so the event shape
-is unambiguous:
+A method publishes only `event_time / event_code / event_param` and the
+intersection's `sequence` per event, plus provenance. The **host** attaches
+identity and its time finding when it consumes them; this row is **not** a plugin
+output, shown here so the event shape is unambiguous. The host stores each event as
+one row with the same columns as a committed event (below):
 
-`controller_event_log( signal_id, event_time TIMESTAMPTZ, event_code, event_param,
-device_id, validation_metadata JSONB )`. `signal_id` / `device_id` /
-`validation_metadata` are host-resolved on consume (signal lookup,
-validate-and-flag), never supplied by the method (ADR-0014).
+`ihr_event( signal_id, event_time, event_code, event_param, sequence, time_flag )`.
+`signal_id` comes from the subject the batch arrived on and `time_flag` from the
+host's time check; neither is supplied by the method (ADR-0014).
 
 ## Committed events
 
