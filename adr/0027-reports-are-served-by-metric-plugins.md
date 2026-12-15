@@ -22,18 +22,21 @@ the chart in the browser
 There is no `report` subsystem. A report is served by the metric plugin whose data it
 reads.
 
-- **Describe lists the reports.** A metric plugin declares at `Describe` the reports
+- **Hello lists the reports.** A metric plugin declares in its `Hello` the reports
   it serves, each with its parameter schema, cost class and export formats. One plugin
   may serve many.
-- **Generate runs one.** `MetricService.Generate` names a report and its validated
-  params, and returns a protobuf view-model followed by Arrow record batches of rows
-  ([0019](0019-report-view-model-richness.md)).
+- **A call runs one.** The host sends a `GenerateCall` on the plugin's stream naming a
+  report and its validated params; the plugin replies with a protobuf view-model, Arrow
+  record batches of rows ([0019](0019-report-view-model-richness.md)) and an end. Calls
+  carry an id, so a plugin may run several at once. A param typed `SIGNAL_ID` (scalar
+  or list) tells the host to send each named signal's IANA time zone with the call, so a
+  plugin aligns day and hour bins to the signal's local time without reading host data.
 - **From the plugin's own data.** A report reads what its plugin derived and keeps, for
   one signal or many and any time range.
 - **Always running.** A metric plugin runs continuously, so it can describe its reports
   and answer a request whenever one comes.
-- **The host decides who may run a report** before calling `Generate`; scheduled runs
-  that produce a document call `Generate` the same way.
+- **The host decides who may run a report** before it calls; scheduled runs that
+  produce a document call the same way.
 
 ## Rationale
 

@@ -9,8 +9,8 @@ a gRPC library will do (and an Arrow library, if your subsystem moves rows). You
 are not required to use a helper library from anyone: generate stubs from the
 `.proto` files in this repository and call the services below.
 
-`method` is the subsystem written to this model so far. `notify`, `auth`, `storage`
-and `metric` are still to be written to it; each `.proto` says so in a
+`method` and `metric` are the subsystems written to this model so far. `notify`,
+`auth` and `storage` are still to be written to it; each `.proto` says so in a
 `[DESIGN-CHECK]` at its top.
 
 ## 1. Starting and connecting
@@ -79,7 +79,11 @@ One `Connect` stream carries everything.
 - **`MarkRejected`** means the host did not apply a report. Reset that endpoint's
   mark to the host's last one and carry on; the stream stays open.
 
-**Notify, auth, storage, metric.** Still to be written to this model. Their
+**Metric.** One `Connect` stream: send `Hello` (id, events wanted, reports), receive
+`Start`, then committed batches (Ack a position after its final part) and
+`GenerateCall`s (reply with a view-model, row batches and an end).
+
+**Notify, auth, storage.** Still to be written to this model. Their
 `.proto` files describe what each subsystem does; how it holds its connection to
 the host is open.
 

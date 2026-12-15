@@ -3,11 +3,12 @@
 
 // TSIGMA Contract - Metric subsystem (derived data and the reports served from it).
 //
-// [DESIGN-CHECK: connection model. This service is written with the host
-// calling the plugin. Under PROTOCOL.md every plugin dials the host and the
-// host serves each subsystem's service (ADR-0007), so this service is still to
-// be written to that model: whether the metric plugin keeps one long-lived
-// stream or holds a stream plus ordinary calls is open. Do not pick.]
+// CONNECTION: the plugin dials the host (ADR-0007, PROTOCOL.md). The host serves
+// MetricHostService and the plugin is its client. A plugin opens ONE long-lived
+// bidirectional stream, Connect, and everything below travels on it: the plugin's
+// description, the committed events the host feeds it, its acknowledgements, the
+// host's report calls and the plugin's replies, and its health. The open stream is
+// the plugin's liveness.
 //
 // A metric plugin builds derived data -- aggregations, rollups, a metrics
 // platform's tables -- from events as the host stores them, and serves the
@@ -15,42 +16,53 @@
 // it is fed while it runs, and the host calls it for a report whenever one is
 // requested or scheduled.
 //
-// FED: after each commit the host streams the committed events the plugin
-// declared to it, as Arrow record batches (TYPES.md, "Committed events"). The
-// plugin writes what it derives to its OWN tables, in its own namespace, with
-// database credentials the operator configures for it; the host never gives a
-// plugin access to the host's data in the database.
+// IDENTITY: the call carries "authorization: Bearer <token>". The operator binds
+// each token to one plugin id. Hello.plugin_id must equal the token's id (else
+// PERMISSION_DENIED); an unknown token is UNAUTHENTICATED. One live stream per
+// plugin id: a newer Connect replaces the older one, which the host ends with
+// ABORTED.
+//
+// FED: after each commit the host sends the committed events the plugin declared
+// in Hello, as Arrow record batches (TYPES.md, "Committed events"). The plugin
+// writes what it derives to its OWN tables, in its own namespace, with database
+// credentials the operator configures for it; the host never gives a plugin
+// access to the host's data in the database.
 //
 // POSITION: the host keeps each plugin's position. The plugin acknowledges a
-// batch only after it has durably written what it derived from it; on
-// reconnect the host resumes after the last acknowledged batch. A plugin
-// therefore sees a batch at least once, and must make its writes idempotent,
-// keyed on all of (signal_id, sequence, event_time, event_code, event_param);
-// see TYPES.md, "Committed events".
+// position only after it has durably written what it derived from ALL of that
+// position's parts (CommittedBatch.final). On reconnect the host resumes after the
+// last acknowledged position and resends an unacknowledged position from part 0.
+// A plugin therefore may see a position more than once and must make its writes
+// idempotent: either keyed on all of (signal_id, sequence, event_time, event_code,
+// event_param) (TYPES.md, "Committed events"), or by recording the (position, part)
+// it has applied in the same transaction as its writes and skipping a repeat. Acks
+// are cumulative and in order: an Ack for a position the host never sent, or one
+// going backward, ends the stream with INVALID_ARGUMENT.
 //
 // INGEST NEVER WAITS: the host stores events whether or not a plugin is keeping
 // up. A slow or stopped plugin falls behind and catches up from its position.
 //
-// REPORTS: a plugin describes the reports it serves, each with its parameter
-// schema. Generate runs one report, for one signal or many and any time range,
-// from the plugin's own data, and returns a STRUCTURED VIEW-MODEL (protobuf)
-// followed by server-streamed Apache Arrow record batches of rows. The host
-// decides who may run which report before calling Generate.
+// REPORTS: a plugin describes the reports it serves in Hello, each with its
+// parameter schema. The host sends a GenerateCall for one report, for one signal
+// or many and any time range; the plugin answers from its own data with a
+// STRUCTURED VIEW-MODEL (protobuf) followed by Apache Arrow record batches of
+// rows, then an end. The host decides who may run which report before it calls.
+// The plugin may run several calls at once and interleave their replies with its
+// Acks; replies carry the call id. Every message stays well under the gRPC cap.
 //
 // CRITICAL substrate tell (see TYPES.md "Report view-models"):
 //   A report NEVER returns a host-native table object on the wire.
 //   Small/structured result -> protobuf view-model. Bulk rows -> Apache Arrow
-//   record batches, server-streamed (a large result is a SEQUENCE of bounded
-//   batches, never one max-sized blob - see PROTOCOL.md "Message size
-//   invariant").
+//   record batches (a large result is a SEQUENCE of bounded batches, never one
+//   max-sized blob - see PROTOCOL.md "Message size invariant").
 //
 // Browser-side metric modules are WebAssembly and are not part of this service
 // (ADR-0026).
 //
 // Wire types (see TYPES.md):
 //   - committed events -> Apache Arrow record batches (bytes, IPC stream)
-//   - report rows -> Apache Arrow record batches, server-streamed
-//   - describe, report view-models, control, acknowledgements -> protobuf
+//   - report rows -> Apache Arrow record batches
+//   - hello, report view-models, control, acknowledgements -> protobuf
 //
 // Per-subsystem versioning: v1, independently versioned from the other
 // subsystems (PROTOCOL.md section 5). Self-contained; depends only on
@@ -77,248 +89,112 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	MetricService_Describe_FullMethodName    = "/tsigma.metric.v1.MetricService/Describe"
-	MetricService_HealthCheck_FullMethodName = "/tsigma.metric.v1.MetricService/HealthCheck"
-	MetricService_Consume_FullMethodName     = "/tsigma.metric.v1.MetricService/Consume"
-	MetricService_Generate_FullMethodName    = "/tsigma.metric.v1.MetricService/Generate"
+	MetricHostService_Connect_FullMethodName = "/tsigma.metric.v1.MetricHostService/Connect"
 )
 
-// MetricServiceClient is the client API for MetricService service.
+// MetricHostServiceClient is the client API for MetricHostService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// MetricService is implemented by a metric plugin and called by the host.
-type MetricServiceClient interface {
-	// Describe returns the plugin's identity, the events it declares, and the
-	// reports it serves, so the host can register it, send it exactly those
-	// events, and publish its reports.
-	Describe(ctx context.Context, in *DescribeRequest, opts ...grpc.CallOption) (*DescribeResponse, error)
-	// HealthCheck reports the plugin's domain readiness, distinct from the
-	// liveness of its connection (PROTOCOL.md section 3): for
-	// example, whether it can reach its own database.
-	HealthCheck(ctx context.Context, in *HealthCheckRequest, opts ...grpc.CallOption) (*HealthCheckResponse, error)
-	// Consume is long-lived. The host sends committed batches in commit order,
-	// starting after the plugin's last acknowledged position; the plugin sends an
-	// Ack for each batch once it has durably written what it derived from it.
-	// The host keeps the acknowledged position. Either side may end the stream;
-	// the host reconnects and resumes after the last acknowledged batch.
-	Consume(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ConsumeRequest, ConsumeResponse], error)
-	// Generate runs one of the plugin's reports for validated params and returns
-	// a structured view-model, followed by Arrow record batches of rows. The
-	// host calls it when a report is requested or a scheduled run is due; the
-	// plugin answers from its own data.
-	Generate(ctx context.Context, in *GenerateRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[GenerateResponse], error)
+// MetricHostService is served by the host and called by a metric plugin.
+type MetricHostServiceClient interface {
+	// Connect is long-lived and bidirectional, opened by the plugin. The plugin's
+	// first message is Hello. The host answers with Start, then sends committed
+	// batches in commit order and report calls as they come; the plugin sends Acks,
+	// call replies and health changes. Either side may end the stream; the plugin
+	// reconnects with backoff and the host resumes after the last acknowledged
+	// position.
+	Connect(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ConnectRequest, ConnectResponse], error)
 }
 
-type metricServiceClient struct {
+type metricHostServiceClient struct {
 	cc grpc.ClientConnInterface
 }
 
-func NewMetricServiceClient(cc grpc.ClientConnInterface) MetricServiceClient {
-	return &metricServiceClient{cc}
+func NewMetricHostServiceClient(cc grpc.ClientConnInterface) MetricHostServiceClient {
+	return &metricHostServiceClient{cc}
 }
 
-func (c *metricServiceClient) Describe(ctx context.Context, in *DescribeRequest, opts ...grpc.CallOption) (*DescribeResponse, error) {
+func (c *metricHostServiceClient) Connect(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ConnectRequest, ConnectResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(DescribeResponse)
-	err := c.cc.Invoke(ctx, MetricService_Describe_FullMethodName, in, out, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &MetricHostService_ServiceDesc.Streams[0], MetricHostService_Connect_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
-	return out, nil
-}
-
-func (c *metricServiceClient) HealthCheck(ctx context.Context, in *HealthCheckRequest, opts ...grpc.CallOption) (*HealthCheckResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(HealthCheckResponse)
-	err := c.cc.Invoke(ctx, MetricService_HealthCheck_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *metricServiceClient) Consume(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ConsumeRequest, ConsumeResponse], error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &MetricService_ServiceDesc.Streams[0], MetricService_Consume_FullMethodName, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	x := &grpc.GenericClientStream[ConsumeRequest, ConsumeResponse]{ClientStream: stream}
+	x := &grpc.GenericClientStream[ConnectRequest, ConnectResponse]{ClientStream: stream}
 	return x, nil
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type MetricService_ConsumeClient = grpc.BidiStreamingClient[ConsumeRequest, ConsumeResponse]
+type MetricHostService_ConnectClient = grpc.BidiStreamingClient[ConnectRequest, ConnectResponse]
 
-func (c *metricServiceClient) Generate(ctx context.Context, in *GenerateRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[GenerateResponse], error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &MetricService_ServiceDesc.Streams[1], MetricService_Generate_FullMethodName, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	x := &grpc.GenericClientStream[GenerateRequest, GenerateResponse]{ClientStream: stream}
-	if err := x.ClientStream.SendMsg(in); err != nil {
-		return nil, err
-	}
-	if err := x.ClientStream.CloseSend(); err != nil {
-		return nil, err
-	}
-	return x, nil
-}
-
-// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type MetricService_GenerateClient = grpc.ServerStreamingClient[GenerateResponse]
-
-// MetricServiceServer is the server API for MetricService service.
-// All implementations must embed UnimplementedMetricServiceServer
+// MetricHostServiceServer is the server API for MetricHostService service.
+// All implementations must embed UnimplementedMetricHostServiceServer
 // for forward compatibility.
 //
-// MetricService is implemented by a metric plugin and called by the host.
-type MetricServiceServer interface {
-	// Describe returns the plugin's identity, the events it declares, and the
-	// reports it serves, so the host can register it, send it exactly those
-	// events, and publish its reports.
-	Describe(context.Context, *DescribeRequest) (*DescribeResponse, error)
-	// HealthCheck reports the plugin's domain readiness, distinct from the
-	// liveness of its connection (PROTOCOL.md section 3): for
-	// example, whether it can reach its own database.
-	HealthCheck(context.Context, *HealthCheckRequest) (*HealthCheckResponse, error)
-	// Consume is long-lived. The host sends committed batches in commit order,
-	// starting after the plugin's last acknowledged position; the plugin sends an
-	// Ack for each batch once it has durably written what it derived from it.
-	// The host keeps the acknowledged position. Either side may end the stream;
-	// the host reconnects and resumes after the last acknowledged batch.
-	Consume(grpc.BidiStreamingServer[ConsumeRequest, ConsumeResponse]) error
-	// Generate runs one of the plugin's reports for validated params and returns
-	// a structured view-model, followed by Arrow record batches of rows. The
-	// host calls it when a report is requested or a scheduled run is due; the
-	// plugin answers from its own data.
-	Generate(*GenerateRequest, grpc.ServerStreamingServer[GenerateResponse]) error
-	mustEmbedUnimplementedMetricServiceServer()
+// MetricHostService is served by the host and called by a metric plugin.
+type MetricHostServiceServer interface {
+	// Connect is long-lived and bidirectional, opened by the plugin. The plugin's
+	// first message is Hello. The host answers with Start, then sends committed
+	// batches in commit order and report calls as they come; the plugin sends Acks,
+	// call replies and health changes. Either side may end the stream; the plugin
+	// reconnects with backoff and the host resumes after the last acknowledged
+	// position.
+	Connect(grpc.BidiStreamingServer[ConnectRequest, ConnectResponse]) error
+	mustEmbedUnimplementedMetricHostServiceServer()
 }
 
-// UnimplementedMetricServiceServer must be embedded to have
+// UnimplementedMetricHostServiceServer must be embedded to have
 // forward compatible implementations.
 //
 // NOTE: this should be embedded by value instead of pointer to avoid a nil
 // pointer dereference when methods are called.
-type UnimplementedMetricServiceServer struct{}
+type UnimplementedMetricHostServiceServer struct{}
 
-func (UnimplementedMetricServiceServer) Describe(context.Context, *DescribeRequest) (*DescribeResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method Describe not implemented")
+func (UnimplementedMetricHostServiceServer) Connect(grpc.BidiStreamingServer[ConnectRequest, ConnectResponse]) error {
+	return status.Errorf(codes.Unimplemented, "method Connect not implemented")
 }
-func (UnimplementedMetricServiceServer) HealthCheck(context.Context, *HealthCheckRequest) (*HealthCheckResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method HealthCheck not implemented")
-}
-func (UnimplementedMetricServiceServer) Consume(grpc.BidiStreamingServer[ConsumeRequest, ConsumeResponse]) error {
-	return status.Errorf(codes.Unimplemented, "method Consume not implemented")
-}
-func (UnimplementedMetricServiceServer) Generate(*GenerateRequest, grpc.ServerStreamingServer[GenerateResponse]) error {
-	return status.Errorf(codes.Unimplemented, "method Generate not implemented")
-}
-func (UnimplementedMetricServiceServer) mustEmbedUnimplementedMetricServiceServer() {}
-func (UnimplementedMetricServiceServer) testEmbeddedByValue()                       {}
+func (UnimplementedMetricHostServiceServer) mustEmbedUnimplementedMetricHostServiceServer() {}
+func (UnimplementedMetricHostServiceServer) testEmbeddedByValue()                           {}
 
-// UnsafeMetricServiceServer may be embedded to opt out of forward compatibility for this service.
-// Use of this interface is not recommended, as added methods to MetricServiceServer will
+// UnsafeMetricHostServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to MetricHostServiceServer will
 // result in compilation errors.
-type UnsafeMetricServiceServer interface {
-	mustEmbedUnimplementedMetricServiceServer()
+type UnsafeMetricHostServiceServer interface {
+	mustEmbedUnimplementedMetricHostServiceServer()
 }
 
-func RegisterMetricServiceServer(s grpc.ServiceRegistrar, srv MetricServiceServer) {
-	// If the following call pancis, it indicates UnimplementedMetricServiceServer was
+func RegisterMetricHostServiceServer(s grpc.ServiceRegistrar, srv MetricHostServiceServer) {
+	// If the following call pancis, it indicates UnimplementedMetricHostServiceServer was
 	// embedded by pointer and is nil.  This will cause panics if an
 	// unimplemented method is ever invoked, so we test this at initialization
 	// time to prevent it from happening at runtime later due to I/O.
 	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
 		t.testEmbeddedByValue()
 	}
-	s.RegisterService(&MetricService_ServiceDesc, srv)
+	s.RegisterService(&MetricHostService_ServiceDesc, srv)
 }
 
-func _MetricService_Describe_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(DescribeRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(MetricServiceServer).Describe(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: MetricService_Describe_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MetricServiceServer).Describe(ctx, req.(*DescribeRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _MetricService_HealthCheck_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(HealthCheckRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(MetricServiceServer).HealthCheck(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: MetricService_HealthCheck_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MetricServiceServer).HealthCheck(ctx, req.(*HealthCheckRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _MetricService_Consume_Handler(srv interface{}, stream grpc.ServerStream) error {
-	return srv.(MetricServiceServer).Consume(&grpc.GenericServerStream[ConsumeRequest, ConsumeResponse]{ServerStream: stream})
+func _MetricHostService_Connect_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(MetricHostServiceServer).Connect(&grpc.GenericServerStream[ConnectRequest, ConnectResponse]{ServerStream: stream})
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type MetricService_ConsumeServer = grpc.BidiStreamingServer[ConsumeRequest, ConsumeResponse]
+type MetricHostService_ConnectServer = grpc.BidiStreamingServer[ConnectRequest, ConnectResponse]
 
-func _MetricService_Generate_Handler(srv interface{}, stream grpc.ServerStream) error {
-	m := new(GenerateRequest)
-	if err := stream.RecvMsg(m); err != nil {
-		return err
-	}
-	return srv.(MetricServiceServer).Generate(m, &grpc.GenericServerStream[GenerateRequest, GenerateResponse]{ServerStream: stream})
-}
-
-// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type MetricService_GenerateServer = grpc.ServerStreamingServer[GenerateResponse]
-
-// MetricService_ServiceDesc is the grpc.ServiceDesc for MetricService service.
+// MetricHostService_ServiceDesc is the grpc.ServiceDesc for MetricHostService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
-var MetricService_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "tsigma.metric.v1.MetricService",
-	HandlerType: (*MetricServiceServer)(nil),
-	Methods: []grpc.MethodDesc{
-		{
-			MethodName: "Describe",
-			Handler:    _MetricService_Describe_Handler,
-		},
-		{
-			MethodName: "HealthCheck",
-			Handler:    _MetricService_HealthCheck_Handler,
-		},
-	},
+var MetricHostService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "tsigma.metric.v1.MetricHostService",
+	HandlerType: (*MetricHostServiceServer)(nil),
+	Methods:     []grpc.MethodDesc{},
 	Streams: []grpc.StreamDesc{
 		{
-			StreamName:    "Consume",
-			Handler:       _MetricService_Consume_Handler,
+			StreamName:    "Connect",
+			Handler:       _MetricHostService_Connect_Handler,
 			ServerStreams: true,
 			ClientStreams: true,
-		},
-		{
-			StreamName:    "Generate",
-			Handler:       _MetricService_Generate_Handler,
-			ServerStreams: true,
 		},
 	},
 	Metadata: "tsigma/metric/v1/metric.proto",

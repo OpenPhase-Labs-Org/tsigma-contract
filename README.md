@@ -108,8 +108,8 @@ RPCs themselves.
 **DRAFT.** The governance, the plugin wire protocol, the wire-type conventions,
 all **five wire subsystem contracts** (`method`, `notify`, `auth`, `storage`,
 `metric`), and the **27 contract ADRs** ([`adr/`](adr/)) are authored,
-and the `.proto` set builds and lints clean (ADR-0020). `method` is written to the
-plugin wire protocol; `notify`, `auth`, `storage` and `metric` are still to be
+and the `.proto` set builds and lints clean (ADR-0020). `method` and `metric` are written to the
+plugin wire protocol; `notify`, `auth` and `storage` are still to be
 written to it (ADR-0007).
 
 It stays draft until a TSIGMA host implements it. A contract is proven by a host

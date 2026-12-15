@@ -19,15 +19,19 @@ what one request hands it and writes nothing but a reply.
 
 A wire subsystem, `metric`, in `proto/tsigma/metric/v1/`.
 
-- **Declares what it gets.** A plugin declares at `Describe` the events it needs:
+- **Declares what it gets.** A plugin declares in its `Hello` the events it needs:
   each as an event code, optionally narrowed to specific parameters of that code,
   such as particular detector channels. The host sends it those events and no
   others.
 - **Fed committed batches.** After each commit, the host streams the committed
   events each plugin declared, as Arrow record batches (TYPES.md, "Committed
   events"). The
-  plugin acknowledges a position once it has written what it derived from the batch;
-  the host keeps each plugin's position and resumes from it.
+  plugin acknowledges a position once it has written what it derived from all of that
+  position's parts; the host keeps each plugin's position and resumes from it, resending
+  an unacknowledged position from its first part. A plugin makes its writes idempotent
+  either by keying them on all five event fields or by recording the (position, part)
+  it applied in the same transaction as its writes, since a position is the same events
+  every time it is sent.
 - **Never holds up ingest.** The host stores events whether or not a metric plugin
   is keeping up. A slow or stopped plugin falls behind and catches up from its
   position.
@@ -40,8 +44,11 @@ A wire subsystem, `metric`, in `proto/tsigma/metric/v1/`.
   no watermark or reconcile.
 - **Serves its reports.** A plugin declares the reports read from its data and
   answers `Generate` for them ([0027](0027-reports-are-served-by-metric-plugins.md)).
-- **Always running,** where the deployment puts it: as a child process of the host,
-  or as its own server the host streams to and calls.
+- **Always running and dialing the host** ([0007](0007-every-plugin-dials-the-host.md)):
+  one long-lived `Connect` stream carries the plugin's description, the feed, the
+  acknowledgements, report calls and replies, and health. Where the plugin runs, beside
+  the host or as its own service, is a deployment choice. One stream per plugin id; a
+  newer one replaces the older.
 
 ## Rationale
 
