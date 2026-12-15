@@ -42,6 +42,14 @@ A wire subsystem, `metric`, in `proto/tsigma/metric/v1/`.
 - **Learns what changed from what it is fed.** A batch names every signal and time
   it touched, so a plugin recomputes only what changed, late events included, with
   no watermark or reconcile.
+- **Pulls the signal configuration it needs.** Some numbers depend on how a signal is
+  configured (which phase an approach is, where its detectors sit). A plugin asks the
+  host for it with a unary `GetSignalConfig` call on its connection, authenticated by
+  the same token, and gets each signal's whole version history so it can pick the
+  version in force at any event, late ones included. Every committed batch and report
+  call carries each signal's configuration revision; a plugin fetches again when the
+  revision is not the one it holds, because a version added back in time or deleted
+  changes which version applies to events it already has.
 - **Serves its reports.** A plugin declares the reports read from its data and
   answers `Generate` for them ([0027](0027-reports-are-served-by-metric-plugins.md)).
 - **Always running and dialing the host** ([0007](0007-every-plugin-dials-the-host.md)):

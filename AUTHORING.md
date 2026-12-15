@@ -83,6 +83,13 @@ One `Connect` stream carries everything.
 `Start`, then committed batches (Ack a position after its final part) and
 `GenerateCall`s (reply with a view-model, row batches and an end).
 
+A metric plugin that needs a signal's configuration (approaches, phases, detectors)
+calls `GetSignalConfig` with up to 500 signal ids, on the same connection and with the
+same bearer token. It gets each signal's whole version list, oldest first; the version
+in force at a time is the last one effective at or before it. `CommittedBatch` and
+`GenerateCall` carry each signal's config revision: fetch again when it differs from
+the one you hold.
+
 **Notify, auth, storage.** Still to be written to this model. Their
 `.proto` files describe what each subsystem does; how it holds its connection to
 the host is open.

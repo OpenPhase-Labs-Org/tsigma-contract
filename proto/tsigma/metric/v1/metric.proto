@@ -86,6 +86,14 @@ service MetricHostService {
   // reconnects with backoff and the host resumes after the last acknowledged
   // position.
   rpc Connect(stream ConnectRequest) returns (stream ConnectResponse);
+
+  // GetSignalConfig returns the configuration of the named signals, each with its
+  // whole version history, for the plugins whose numbers need it (which phase an
+  // approach is, where its detectors are). It is a unary call on the plugin's
+  // connection, authenticated with the same bearer token as Connect; an unknown
+  // token is UNAUTHENTICATED. At most 500 signal ids per call, else
+  // INVALID_ARGUMENT. An unknown signal is left out of the response.
+  rpc GetSignalConfig(GetSignalConfigRequest) returns (GetSignalConfigResponse);
 }
 
 // DeviceScope is which kind of events a plugin consumes: controller events
@@ -183,6 +191,11 @@ message CommittedBatch {
   // Index of this message within its position, from 0. A resend of an
   // unacknowledged position repeats the same parts in the same order.
   uint32 part = 6;
+  // Revision of the configuration of each signal in this batch (see
+  // SignalConfig.revision). A plugin that keeps the configuration it derived
+  // from fetches it again, with GetSignalConfig, when a signal's revision is not
+  // the one it has.
+  map<string, string> signal_config_revisions = 7;
 }
 
 // Ack confirms the plugin has durably written everything it derived from the
@@ -270,6 +283,10 @@ message GenerateCall {
   // plugin aligns bins to the signal's local time. A signal with no zone of its
   // own gets the agency's.
   map<string, string> signal_timezones = 3;
+  // Revision of the configuration of each signal named by a
+  // PARAM_TYPE_SIGNAL_ID param, so a report can tell its configuration is not
+  // stale (see SignalConfig.revision).
+  map<string, string> signal_config_revisions = 4;
 }
 
 message GenerateRequest {
@@ -342,4 +359,86 @@ message ViewModel {
   // It exists for the gating report: one that completes correctly and whose
   // answer is "this signal is not eligible for the downstream analysis".
   int32 preferred_http_status = 3;
+}
+
+// ===========================================================================
+// Signal configuration
+// ===========================================================================
+
+message GetSignalConfigRequest {
+  // The signals wanted; at most 500.
+  repeated string signal_ids = 1;
+}
+
+message GetSignalConfigResponse {
+  // One entry for each requested signal the host knows, in no particular order.
+  repeated SignalConfig signals = 1;
+}
+
+// SignalConfig is the whole version history of one signal's configuration.
+message SignalConfig {
+  string signal_id = 1;
+  // Opaque revision of the whole version list: it changes whenever a version is
+  // added, backdated or deleted, so it tells a plugin that the version in force at
+  // an event it already holds may have changed. The same value is carried in
+  // CommittedBatch.signal_config_revisions and GenerateCall.signal_config_revisions.
+  string revision = 2;
+  // Sorted by effective_from, oldest first. The version in force at a time t is
+  // the last one whose effective_from is not after t.
+  repeated SignalVersion versions = 3;
+}
+
+// SignalVersion is the configuration of a signal from effective_from until the
+// next version. Jurisdiction, region and area are administrative and not part
+// of it.
+message SignalVersion {
+  string id = 1;
+  google.protobuf.Timestamp effective_from = 2;
+  string primary_name = 3;
+  string secondary_name = 4;
+  optional double latitude = 5;
+  optional double longitude = 6;
+  // For example "Intersection"; the host's own vocabulary.
+  string location_type = 7;
+  bool show_on_charts = 8;
+  bool ped_count_one_to_one = 9;
+  repeated Approach approaches = 10;
+}
+
+message Approach {
+  string id = 1;
+  string description = 2;
+  // For example "NB".
+  string direction = 3;
+  // A phase or overlap number; unset means the approach has none.
+  optional int32 protected_phase = 4;
+  bool is_protected_phase_overlap = 5;
+  optional int32 permissive_phase = 6;
+  bool is_permissive_phase_overlap = 7;
+  optional int32 pedestrian_phase = 8;
+  bool is_pedestrian_phase_overlap = 9;
+  optional int32 transit_signal_priority = 10;
+  // Posted speed, mph.
+  optional int32 mph = 11;
+  repeated int32 ped_detector_channels = 12;
+  repeated Detector detectors = 13;
+}
+
+message Detector {
+  string id = 1;
+  int32 channel = 2;
+  string hardware = 3;
+  // The host's names for the detection types, such as "AC" or "SBP"; a new type
+  // is not a Contract change.
+  repeated string detection_types = 4;
+  string lane_type = 5;
+  string movement_type = 6;
+  optional int32 lane_number = 7;
+  optional double distance_from_stop_bar = 8;
+  optional double decision_point_sec = 9;
+  optional double latency_correction_sec = 10;
+  optional int32 min_speed_filter = 11;
+  optional int32 movement_delay_sec = 12;
+  google.protobuf.Timestamp date_added = 13;
+  optional google.protobuf.Timestamp date_disabled = 14;
 }
