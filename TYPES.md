@@ -63,6 +63,17 @@ alone is not the key.
 The same schema is the input of a browser-side metric module (ADR-0026), so a
 calculation shared by a plugin and a module reads one shape.
 
+## Signal configuration
+
+`GetSignalConfig` (ADR-0025) returns `SignalConfig` for each requested signal: its
+`revision` and every `SignalVersion`, oldest `effective_from` first. A version holds the
+names, location, `show_on_charts`, `ped_count_one_to_one` and the signal's `Approach`es
+(phases, overlap flags, posted speed, ped detector channels) with their `Detector`s
+(channel, detection types, lane, distances and timings, `date_added`, `date_disabled`).
+Jurisdiction, region and area are not part of it. A field the host does not know is
+unset (proto3 `optional`), never zero. Enumerations travel as the host's strings. The
+revision is opaque; compare it for equality only.
+
 ## Report view-models
 
 Report results, returned in `GenerateReply` messages (ADR-0027), cross the wire

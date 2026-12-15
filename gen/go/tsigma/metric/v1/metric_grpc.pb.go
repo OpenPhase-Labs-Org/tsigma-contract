@@ -89,7 +89,8 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	MetricHostService_Connect_FullMethodName = "/tsigma.metric.v1.MetricHostService/Connect"
+	MetricHostService_Connect_FullMethodName         = "/tsigma.metric.v1.MetricHostService/Connect"
+	MetricHostService_GetSignalConfig_FullMethodName = "/tsigma.metric.v1.MetricHostService/GetSignalConfig"
 )
 
 // MetricHostServiceClient is the client API for MetricHostService service.
@@ -105,6 +106,13 @@ type MetricHostServiceClient interface {
 	// reconnects with backoff and the host resumes after the last acknowledged
 	// position.
 	Connect(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ConnectRequest, ConnectResponse], error)
+	// GetSignalConfig returns the configuration of the named signals, each with its
+	// whole version history, for the plugins whose numbers need it (which phase an
+	// approach is, where its detectors are). It is a unary call on the plugin's
+	// connection, authenticated with the same bearer token as Connect; an unknown
+	// token is UNAUTHENTICATED. At most 500 signal ids per call, else
+	// INVALID_ARGUMENT. An unknown signal is left out of the response.
+	GetSignalConfig(ctx context.Context, in *GetSignalConfigRequest, opts ...grpc.CallOption) (*GetSignalConfigResponse, error)
 }
 
 type metricHostServiceClient struct {
@@ -128,6 +136,16 @@ func (c *metricHostServiceClient) Connect(ctx context.Context, opts ...grpc.Call
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type MetricHostService_ConnectClient = grpc.BidiStreamingClient[ConnectRequest, ConnectResponse]
 
+func (c *metricHostServiceClient) GetSignalConfig(ctx context.Context, in *GetSignalConfigRequest, opts ...grpc.CallOption) (*GetSignalConfigResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetSignalConfigResponse)
+	err := c.cc.Invoke(ctx, MetricHostService_GetSignalConfig_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // MetricHostServiceServer is the server API for MetricHostService service.
 // All implementations must embed UnimplementedMetricHostServiceServer
 // for forward compatibility.
@@ -141,6 +159,13 @@ type MetricHostServiceServer interface {
 	// reconnects with backoff and the host resumes after the last acknowledged
 	// position.
 	Connect(grpc.BidiStreamingServer[ConnectRequest, ConnectResponse]) error
+	// GetSignalConfig returns the configuration of the named signals, each with its
+	// whole version history, for the plugins whose numbers need it (which phase an
+	// approach is, where its detectors are). It is a unary call on the plugin's
+	// connection, authenticated with the same bearer token as Connect; an unknown
+	// token is UNAUTHENTICATED. At most 500 signal ids per call, else
+	// INVALID_ARGUMENT. An unknown signal is left out of the response.
+	GetSignalConfig(context.Context, *GetSignalConfigRequest) (*GetSignalConfigResponse, error)
 	mustEmbedUnimplementedMetricHostServiceServer()
 }
 
@@ -153,6 +178,9 @@ type UnimplementedMetricHostServiceServer struct{}
 
 func (UnimplementedMetricHostServiceServer) Connect(grpc.BidiStreamingServer[ConnectRequest, ConnectResponse]) error {
 	return status.Errorf(codes.Unimplemented, "method Connect not implemented")
+}
+func (UnimplementedMetricHostServiceServer) GetSignalConfig(context.Context, *GetSignalConfigRequest) (*GetSignalConfigResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetSignalConfig not implemented")
 }
 func (UnimplementedMetricHostServiceServer) mustEmbedUnimplementedMetricHostServiceServer() {}
 func (UnimplementedMetricHostServiceServer) testEmbeddedByValue()                           {}
@@ -182,13 +210,36 @@ func _MetricHostService_Connect_Handler(srv interface{}, stream grpc.ServerStrea
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type MetricHostService_ConnectServer = grpc.BidiStreamingServer[ConnectRequest, ConnectResponse]
 
+func _MetricHostService_GetSignalConfig_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetSignalConfigRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MetricHostServiceServer).GetSignalConfig(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MetricHostService_GetSignalConfig_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MetricHostServiceServer).GetSignalConfig(ctx, req.(*GetSignalConfigRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // MetricHostService_ServiceDesc is the grpc.ServiceDesc for MetricHostService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
 var MetricHostService_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "tsigma.metric.v1.MetricHostService",
 	HandlerType: (*MetricHostServiceServer)(nil),
-	Methods:     []grpc.MethodDesc{},
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "GetSignalConfig",
+			Handler:    _MetricHostService_GetSignalConfig_Handler,
+		},
+	},
 	Streams: []grpc.StreamDesc{
 		{
 			StreamName:    "Connect",

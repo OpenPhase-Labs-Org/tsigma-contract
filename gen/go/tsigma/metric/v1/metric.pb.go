@@ -821,9 +821,14 @@ type CommittedBatch struct {
 	SignalTimezones map[string]string `protobuf:"bytes,5,rep,name=signal_timezones,json=signalTimezones,proto3" json:"signal_timezones,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// Index of this message within its position, from 0. A resend of an
 	// unacknowledged position repeats the same parts in the same order.
-	Part          uint32 `protobuf:"varint,6,opt,name=part,proto3" json:"part,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Part uint32 `protobuf:"varint,6,opt,name=part,proto3" json:"part,omitempty"`
+	// Revision of the configuration of each signal in this batch (see
+	// SignalConfig.revision). A plugin that keeps the configuration it derived
+	// from fetches it again, with GetSignalConfig, when a signal's revision is not
+	// the one it has.
+	SignalConfigRevisions map[string]string `protobuf:"bytes,7,rep,name=signal_config_revisions,json=signalConfigRevisions,proto3" json:"signal_config_revisions,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *CommittedBatch) Reset() {
@@ -896,6 +901,13 @@ func (x *CommittedBatch) GetPart() uint32 {
 		return x.Part
 	}
 	return 0
+}
+
+func (x *CommittedBatch) GetSignalConfigRevisions() map[string]string {
+	if x != nil {
+		return x.SignalConfigRevisions
+	}
+	return nil
 }
 
 // Ack confirms the plugin has durably written everything it derived from the
@@ -1153,8 +1165,12 @@ type GenerateCall struct {
 	// plugin aligns bins to the signal's local time. A signal with no zone of its
 	// own gets the agency's.
 	SignalTimezones map[string]string `protobuf:"bytes,3,rep,name=signal_timezones,json=signalTimezones,proto3" json:"signal_timezones,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Revision of the configuration of each signal named by a
+	// PARAM_TYPE_SIGNAL_ID param, so a report can tell its configuration is not
+	// stale (see SignalConfig.revision).
+	SignalConfigRevisions map[string]string `protobuf:"bytes,4,rep,name=signal_config_revisions,json=signalConfigRevisions,proto3" json:"signal_config_revisions,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *GenerateCall) Reset() {
@@ -1204,6 +1220,13 @@ func (x *GenerateCall) GetRequest() *GenerateRequest {
 func (x *GenerateCall) GetSignalTimezones() map[string]string {
 	if x != nil {
 		return x.SignalTimezones
+	}
+	return nil
+}
+
+func (x *GenerateCall) GetSignalConfigRevisions() map[string]string {
+	if x != nil {
+		return x.SignalConfigRevisions
 	}
 	return nil
 }
@@ -1566,6 +1589,576 @@ func (x *ViewModel) GetPreferredHttpStatus() int32 {
 	return 0
 }
 
+type GetSignalConfigRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The signals wanted; at most 500.
+	SignalIds     []string `protobuf:"bytes,1,rep,name=signal_ids,json=signalIds,proto3" json:"signal_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetSignalConfigRequest) Reset() {
+	*x = GetSignalConfigRequest{}
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSignalConfigRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSignalConfigRequest) ProtoMessage() {}
+
+func (x *GetSignalConfigRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSignalConfigRequest.ProtoReflect.Descriptor instead.
+func (*GetSignalConfigRequest) Descriptor() ([]byte, []int) {
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *GetSignalConfigRequest) GetSignalIds() []string {
+	if x != nil {
+		return x.SignalIds
+	}
+	return nil
+}
+
+type GetSignalConfigResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// One entry for each requested signal the host knows, in no particular order.
+	Signals       []*SignalConfig `protobuf:"bytes,1,rep,name=signals,proto3" json:"signals,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetSignalConfigResponse) Reset() {
+	*x = GetSignalConfigResponse{}
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSignalConfigResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSignalConfigResponse) ProtoMessage() {}
+
+func (x *GetSignalConfigResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSignalConfigResponse.ProtoReflect.Descriptor instead.
+func (*GetSignalConfigResponse) Descriptor() ([]byte, []int) {
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *GetSignalConfigResponse) GetSignals() []*SignalConfig {
+	if x != nil {
+		return x.Signals
+	}
+	return nil
+}
+
+// SignalConfig is the whole version history of one signal's configuration.
+type SignalConfig struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	SignalId string                 `protobuf:"bytes,1,opt,name=signal_id,json=signalId,proto3" json:"signal_id,omitempty"`
+	// Opaque revision of the whole version list: it changes whenever a version is
+	// added, backdated or deleted, so it tells a plugin that the version in force at
+	// an event it already holds may have changed. The same value is carried in
+	// CommittedBatch.signal_config_revisions and GenerateCall.signal_config_revisions.
+	Revision string `protobuf:"bytes,2,opt,name=revision,proto3" json:"revision,omitempty"`
+	// Sorted by effective_from, oldest first. The version in force at a time t is
+	// the last one whose effective_from is not after t.
+	Versions      []*SignalVersion `protobuf:"bytes,3,rep,name=versions,proto3" json:"versions,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SignalConfig) Reset() {
+	*x = SignalConfig{}
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SignalConfig) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SignalConfig) ProtoMessage() {}
+
+func (x *SignalConfig) ProtoReflect() protoreflect.Message {
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SignalConfig.ProtoReflect.Descriptor instead.
+func (*SignalConfig) Descriptor() ([]byte, []int) {
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *SignalConfig) GetSignalId() string {
+	if x != nil {
+		return x.SignalId
+	}
+	return ""
+}
+
+func (x *SignalConfig) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+func (x *SignalConfig) GetVersions() []*SignalVersion {
+	if x != nil {
+		return x.Versions
+	}
+	return nil
+}
+
+// SignalVersion is the configuration of a signal from effective_from until the
+// next version. Jurisdiction, region and area are administrative and not part
+// of it.
+type SignalVersion struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	EffectiveFrom *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=effective_from,json=effectiveFrom,proto3" json:"effective_from,omitempty"`
+	PrimaryName   string                 `protobuf:"bytes,3,opt,name=primary_name,json=primaryName,proto3" json:"primary_name,omitempty"`
+	SecondaryName string                 `protobuf:"bytes,4,opt,name=secondary_name,json=secondaryName,proto3" json:"secondary_name,omitempty"`
+	Latitude      *float64               `protobuf:"fixed64,5,opt,name=latitude,proto3,oneof" json:"latitude,omitempty"`
+	Longitude     *float64               `protobuf:"fixed64,6,opt,name=longitude,proto3,oneof" json:"longitude,omitempty"`
+	// For example "Intersection"; the host's own vocabulary.
+	LocationType     string      `protobuf:"bytes,7,opt,name=location_type,json=locationType,proto3" json:"location_type,omitempty"`
+	ShowOnCharts     bool        `protobuf:"varint,8,opt,name=show_on_charts,json=showOnCharts,proto3" json:"show_on_charts,omitempty"`
+	PedCountOneToOne bool        `protobuf:"varint,9,opt,name=ped_count_one_to_one,json=pedCountOneToOne,proto3" json:"ped_count_one_to_one,omitempty"`
+	Approaches       []*Approach `protobuf:"bytes,10,rep,name=approaches,proto3" json:"approaches,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *SignalVersion) Reset() {
+	*x = SignalVersion{}
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SignalVersion) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SignalVersion) ProtoMessage() {}
+
+func (x *SignalVersion) ProtoReflect() protoreflect.Message {
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SignalVersion.ProtoReflect.Descriptor instead.
+func (*SignalVersion) Descriptor() ([]byte, []int) {
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *SignalVersion) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *SignalVersion) GetEffectiveFrom() *timestamppb.Timestamp {
+	if x != nil {
+		return x.EffectiveFrom
+	}
+	return nil
+}
+
+func (x *SignalVersion) GetPrimaryName() string {
+	if x != nil {
+		return x.PrimaryName
+	}
+	return ""
+}
+
+func (x *SignalVersion) GetSecondaryName() string {
+	if x != nil {
+		return x.SecondaryName
+	}
+	return ""
+}
+
+func (x *SignalVersion) GetLatitude() float64 {
+	if x != nil && x.Latitude != nil {
+		return *x.Latitude
+	}
+	return 0
+}
+
+func (x *SignalVersion) GetLongitude() float64 {
+	if x != nil && x.Longitude != nil {
+		return *x.Longitude
+	}
+	return 0
+}
+
+func (x *SignalVersion) GetLocationType() string {
+	if x != nil {
+		return x.LocationType
+	}
+	return ""
+}
+
+func (x *SignalVersion) GetShowOnCharts() bool {
+	if x != nil {
+		return x.ShowOnCharts
+	}
+	return false
+}
+
+func (x *SignalVersion) GetPedCountOneToOne() bool {
+	if x != nil {
+		return x.PedCountOneToOne
+	}
+	return false
+}
+
+func (x *SignalVersion) GetApproaches() []*Approach {
+	if x != nil {
+		return x.Approaches
+	}
+	return nil
+}
+
+type Approach struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Id          string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Description string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	// For example "NB".
+	Direction string `protobuf:"bytes,3,opt,name=direction,proto3" json:"direction,omitempty"`
+	// A phase or overlap number; unset means the approach has none.
+	ProtectedPhase           *int32 `protobuf:"varint,4,opt,name=protected_phase,json=protectedPhase,proto3,oneof" json:"protected_phase,omitempty"`
+	IsProtectedPhaseOverlap  bool   `protobuf:"varint,5,opt,name=is_protected_phase_overlap,json=isProtectedPhaseOverlap,proto3" json:"is_protected_phase_overlap,omitempty"`
+	PermissivePhase          *int32 `protobuf:"varint,6,opt,name=permissive_phase,json=permissivePhase,proto3,oneof" json:"permissive_phase,omitempty"`
+	IsPermissivePhaseOverlap bool   `protobuf:"varint,7,opt,name=is_permissive_phase_overlap,json=isPermissivePhaseOverlap,proto3" json:"is_permissive_phase_overlap,omitempty"`
+	PedestrianPhase          *int32 `protobuf:"varint,8,opt,name=pedestrian_phase,json=pedestrianPhase,proto3,oneof" json:"pedestrian_phase,omitempty"`
+	IsPedestrianPhaseOverlap bool   `protobuf:"varint,9,opt,name=is_pedestrian_phase_overlap,json=isPedestrianPhaseOverlap,proto3" json:"is_pedestrian_phase_overlap,omitempty"`
+	TransitSignalPriority    *int32 `protobuf:"varint,10,opt,name=transit_signal_priority,json=transitSignalPriority,proto3,oneof" json:"transit_signal_priority,omitempty"`
+	// Posted speed, mph.
+	Mph                 *int32      `protobuf:"varint,11,opt,name=mph,proto3,oneof" json:"mph,omitempty"`
+	PedDetectorChannels []int32     `protobuf:"varint,12,rep,packed,name=ped_detector_channels,json=pedDetectorChannels,proto3" json:"ped_detector_channels,omitempty"`
+	Detectors           []*Detector `protobuf:"bytes,13,rep,name=detectors,proto3" json:"detectors,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *Approach) Reset() {
+	*x = Approach{}
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Approach) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Approach) ProtoMessage() {}
+
+func (x *Approach) ProtoReflect() protoreflect.Message {
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Approach.ProtoReflect.Descriptor instead.
+func (*Approach) Descriptor() ([]byte, []int) {
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *Approach) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Approach) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *Approach) GetDirection() string {
+	if x != nil {
+		return x.Direction
+	}
+	return ""
+}
+
+func (x *Approach) GetProtectedPhase() int32 {
+	if x != nil && x.ProtectedPhase != nil {
+		return *x.ProtectedPhase
+	}
+	return 0
+}
+
+func (x *Approach) GetIsProtectedPhaseOverlap() bool {
+	if x != nil {
+		return x.IsProtectedPhaseOverlap
+	}
+	return false
+}
+
+func (x *Approach) GetPermissivePhase() int32 {
+	if x != nil && x.PermissivePhase != nil {
+		return *x.PermissivePhase
+	}
+	return 0
+}
+
+func (x *Approach) GetIsPermissivePhaseOverlap() bool {
+	if x != nil {
+		return x.IsPermissivePhaseOverlap
+	}
+	return false
+}
+
+func (x *Approach) GetPedestrianPhase() int32 {
+	if x != nil && x.PedestrianPhase != nil {
+		return *x.PedestrianPhase
+	}
+	return 0
+}
+
+func (x *Approach) GetIsPedestrianPhaseOverlap() bool {
+	if x != nil {
+		return x.IsPedestrianPhaseOverlap
+	}
+	return false
+}
+
+func (x *Approach) GetTransitSignalPriority() int32 {
+	if x != nil && x.TransitSignalPriority != nil {
+		return *x.TransitSignalPriority
+	}
+	return 0
+}
+
+func (x *Approach) GetMph() int32 {
+	if x != nil && x.Mph != nil {
+		return *x.Mph
+	}
+	return 0
+}
+
+func (x *Approach) GetPedDetectorChannels() []int32 {
+	if x != nil {
+		return x.PedDetectorChannels
+	}
+	return nil
+}
+
+func (x *Approach) GetDetectors() []*Detector {
+	if x != nil {
+		return x.Detectors
+	}
+	return nil
+}
+
+type Detector struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Id       string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Channel  int32                  `protobuf:"varint,2,opt,name=channel,proto3" json:"channel,omitempty"`
+	Hardware string                 `protobuf:"bytes,3,opt,name=hardware,proto3" json:"hardware,omitempty"`
+	// The host's names for the detection types, such as "AC" or "SBP"; a new type
+	// is not a Contract change.
+	DetectionTypes       []string               `protobuf:"bytes,4,rep,name=detection_types,json=detectionTypes,proto3" json:"detection_types,omitempty"`
+	LaneType             string                 `protobuf:"bytes,5,opt,name=lane_type,json=laneType,proto3" json:"lane_type,omitempty"`
+	MovementType         string                 `protobuf:"bytes,6,opt,name=movement_type,json=movementType,proto3" json:"movement_type,omitempty"`
+	LaneNumber           *int32                 `protobuf:"varint,7,opt,name=lane_number,json=laneNumber,proto3,oneof" json:"lane_number,omitempty"`
+	DistanceFromStopBar  *float64               `protobuf:"fixed64,8,opt,name=distance_from_stop_bar,json=distanceFromStopBar,proto3,oneof" json:"distance_from_stop_bar,omitempty"`
+	DecisionPointSec     *float64               `protobuf:"fixed64,9,opt,name=decision_point_sec,json=decisionPointSec,proto3,oneof" json:"decision_point_sec,omitempty"`
+	LatencyCorrectionSec *float64               `protobuf:"fixed64,10,opt,name=latency_correction_sec,json=latencyCorrectionSec,proto3,oneof" json:"latency_correction_sec,omitempty"`
+	MinSpeedFilter       *int32                 `protobuf:"varint,11,opt,name=min_speed_filter,json=minSpeedFilter,proto3,oneof" json:"min_speed_filter,omitempty"`
+	MovementDelaySec     *int32                 `protobuf:"varint,12,opt,name=movement_delay_sec,json=movementDelaySec,proto3,oneof" json:"movement_delay_sec,omitempty"`
+	DateAdded            *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=date_added,json=dateAdded,proto3" json:"date_added,omitempty"`
+	DateDisabled         *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=date_disabled,json=dateDisabled,proto3,oneof" json:"date_disabled,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *Detector) Reset() {
+	*x = Detector{}
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Detector) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Detector) ProtoMessage() {}
+
+func (x *Detector) ProtoReflect() protoreflect.Message {
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Detector.ProtoReflect.Descriptor instead.
+func (*Detector) Descriptor() ([]byte, []int) {
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *Detector) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Detector) GetChannel() int32 {
+	if x != nil {
+		return x.Channel
+	}
+	return 0
+}
+
+func (x *Detector) GetHardware() string {
+	if x != nil {
+		return x.Hardware
+	}
+	return ""
+}
+
+func (x *Detector) GetDetectionTypes() []string {
+	if x != nil {
+		return x.DetectionTypes
+	}
+	return nil
+}
+
+func (x *Detector) GetLaneType() string {
+	if x != nil {
+		return x.LaneType
+	}
+	return ""
+}
+
+func (x *Detector) GetMovementType() string {
+	if x != nil {
+		return x.MovementType
+	}
+	return ""
+}
+
+func (x *Detector) GetLaneNumber() int32 {
+	if x != nil && x.LaneNumber != nil {
+		return *x.LaneNumber
+	}
+	return 0
+}
+
+func (x *Detector) GetDistanceFromStopBar() float64 {
+	if x != nil && x.DistanceFromStopBar != nil {
+		return *x.DistanceFromStopBar
+	}
+	return 0
+}
+
+func (x *Detector) GetDecisionPointSec() float64 {
+	if x != nil && x.DecisionPointSec != nil {
+		return *x.DecisionPointSec
+	}
+	return 0
+}
+
+func (x *Detector) GetLatencyCorrectionSec() float64 {
+	if x != nil && x.LatencyCorrectionSec != nil {
+		return *x.LatencyCorrectionSec
+	}
+	return 0
+}
+
+func (x *Detector) GetMinSpeedFilter() int32 {
+	if x != nil && x.MinSpeedFilter != nil {
+		return *x.MinSpeedFilter
+	}
+	return 0
+}
+
+func (x *Detector) GetMovementDelaySec() int32 {
+	if x != nil && x.MovementDelaySec != nil {
+		return *x.MovementDelaySec
+	}
+	return 0
+}
+
+func (x *Detector) GetDateAdded() *timestamppb.Timestamp {
+	if x != nil {
+		return x.DateAdded
+	}
+	return nil
+}
+
+func (x *Detector) GetDateDisabled() *timestamppb.Timestamp {
+	if x != nil {
+		return x.DateDisabled
+	}
+	return nil
+}
+
 var File_tsigma_metric_v1_metric_proto protoreflect.FileDescriptor
 
 const file_tsigma_metric_v1_metric_proto_rawDesc = "" +
@@ -1597,15 +2190,19 @@ const file_tsigma_metric_v1_metric_proto_rawDesc = "" +
 	"\ahealthy\x18\x01 \x01(\bR\ahealthy\x12\x16\n" +
 	"\x06detail\x18\x02 \x01(\tR\x06detail\"*\n" +
 	"\x05Start\x12!\n" +
-	"\fresume_after\x18\x01 \x01(\tR\vresumeAfter\"\xe5\x02\n" +
+	"\fresume_after\x18\x01 \x01(\tR\vresumeAfter\"\xa4\x04\n" +
 	"\x0eCommittedBatch\x12\x1a\n" +
 	"\bposition\x18\x01 \x01(\tR\bposition\x12=\n" +
 	"\fcommitted_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\vcommittedAt\x12(\n" +
 	"\x10events_arrow_ipc\x18\x03 \x01(\fR\x0eeventsArrowIpc\x12\x14\n" +
 	"\x05final\x18\x04 \x01(\bR\x05final\x12`\n" +
 	"\x10signal_timezones\x18\x05 \x03(\v25.tsigma.metric.v1.CommittedBatch.SignalTimezonesEntryR\x0fsignalTimezones\x12\x12\n" +
-	"\x04part\x18\x06 \x01(\rR\x04part\x1aB\n" +
+	"\x04part\x18\x06 \x01(\rR\x04part\x12s\n" +
+	"\x17signal_config_revisions\x18\a \x03(\v2;.tsigma.metric.v1.CommittedBatch.SignalConfigRevisionsEntryR\x15signalConfigRevisions\x1aB\n" +
 	"\x14SignalTimezonesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aH\n" +
+	"\x1aSignalConfigRevisionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"!\n" +
 	"\x03Ack\x12\x1a\n" +
@@ -1627,12 +2224,16 @@ const file_tsigma_metric_v1_metric_proto_rawDesc = "" +
 	"\adefault\x18\x05 \x01(\v2\x16.google.protobuf.ValueR\adefault\x12\x1f\n" +
 	"\venum_values\x18\x06 \x03(\tR\n" +
 	"enumValues\x12\x12\n" +
-	"\x04list\x18\a \x01(\bR\x04list\"\x88\x02\n" +
+	"\x04list\x18\a \x01(\bR\x04list\"\xc5\x03\n" +
 	"\fGenerateCall\x12\x17\n" +
 	"\acall_id\x18\x01 \x01(\tR\x06callId\x12;\n" +
 	"\arequest\x18\x02 \x01(\v2!.tsigma.metric.v1.GenerateRequestR\arequest\x12^\n" +
-	"\x10signal_timezones\x18\x03 \x03(\v23.tsigma.metric.v1.GenerateCall.SignalTimezonesEntryR\x0fsignalTimezones\x1aB\n" +
+	"\x10signal_timezones\x18\x03 \x03(\v23.tsigma.metric.v1.GenerateCall.SignalTimezonesEntryR\x0fsignalTimezones\x12q\n" +
+	"\x17signal_config_revisions\x18\x04 \x03(\v29.tsigma.metric.v1.GenerateCall.SignalConfigRevisionsEntryR\x15signalConfigRevisions\x1aB\n" +
 	"\x14SignalTimezonesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aH\n" +
+	"\x1aSignalConfigRevisionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x7f\n" +
 	"\x0fGenerateRequest\x12\x16\n" +
@@ -1654,7 +2255,78 @@ const file_tsigma_metric_v1_metric_proto_rawDesc = "" +
 	"\tViewModel\x12\x18\n" +
 	"\acolumns\x18\x01 \x03(\tR\acolumns\x12\x14\n" +
 	"\x05empty\x18\x02 \x01(\bR\x05empty\x122\n" +
-	"\x15preferred_http_status\x18\x03 \x01(\x05R\x13preferredHttpStatus*a\n" +
+	"\x15preferred_http_status\x18\x03 \x01(\x05R\x13preferredHttpStatus\"7\n" +
+	"\x16GetSignalConfigRequest\x12\x1d\n" +
+	"\n" +
+	"signal_ids\x18\x01 \x03(\tR\tsignalIds\"S\n" +
+	"\x17GetSignalConfigResponse\x128\n" +
+	"\asignals\x18\x01 \x03(\v2\x1e.tsigma.metric.v1.SignalConfigR\asignals\"\x84\x01\n" +
+	"\fSignalConfig\x12\x1b\n" +
+	"\tsignal_id\x18\x01 \x01(\tR\bsignalId\x12\x1a\n" +
+	"\brevision\x18\x02 \x01(\tR\brevision\x12;\n" +
+	"\bversions\x18\x03 \x03(\v2\x1f.tsigma.metric.v1.SignalVersionR\bversions\"\xc2\x03\n" +
+	"\rSignalVersion\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12A\n" +
+	"\x0eeffective_from\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\reffectiveFrom\x12!\n" +
+	"\fprimary_name\x18\x03 \x01(\tR\vprimaryName\x12%\n" +
+	"\x0esecondary_name\x18\x04 \x01(\tR\rsecondaryName\x12\x1f\n" +
+	"\blatitude\x18\x05 \x01(\x01H\x00R\blatitude\x88\x01\x01\x12!\n" +
+	"\tlongitude\x18\x06 \x01(\x01H\x01R\tlongitude\x88\x01\x01\x12#\n" +
+	"\rlocation_type\x18\a \x01(\tR\flocationType\x12$\n" +
+	"\x0eshow_on_charts\x18\b \x01(\bR\fshowOnCharts\x12.\n" +
+	"\x14ped_count_one_to_one\x18\t \x01(\bR\x10pedCountOneToOne\x12:\n" +
+	"\n" +
+	"approaches\x18\n" +
+	" \x03(\v2\x1a.tsigma.metric.v1.ApproachR\n" +
+	"approachesB\v\n" +
+	"\t_latitudeB\f\n" +
+	"\n" +
+	"_longitude\"\xc7\x05\n" +
+	"\bApproach\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12 \n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x1c\n" +
+	"\tdirection\x18\x03 \x01(\tR\tdirection\x12,\n" +
+	"\x0fprotected_phase\x18\x04 \x01(\x05H\x00R\x0eprotectedPhase\x88\x01\x01\x12;\n" +
+	"\x1ais_protected_phase_overlap\x18\x05 \x01(\bR\x17isProtectedPhaseOverlap\x12.\n" +
+	"\x10permissive_phase\x18\x06 \x01(\x05H\x01R\x0fpermissivePhase\x88\x01\x01\x12=\n" +
+	"\x1bis_permissive_phase_overlap\x18\a \x01(\bR\x18isPermissivePhaseOverlap\x12.\n" +
+	"\x10pedestrian_phase\x18\b \x01(\x05H\x02R\x0fpedestrianPhase\x88\x01\x01\x12=\n" +
+	"\x1bis_pedestrian_phase_overlap\x18\t \x01(\bR\x18isPedestrianPhaseOverlap\x12;\n" +
+	"\x17transit_signal_priority\x18\n" +
+	" \x01(\x05H\x03R\x15transitSignalPriority\x88\x01\x01\x12\x15\n" +
+	"\x03mph\x18\v \x01(\x05H\x04R\x03mph\x88\x01\x01\x122\n" +
+	"\x15ped_detector_channels\x18\f \x03(\x05R\x13pedDetectorChannels\x128\n" +
+	"\tdetectors\x18\r \x03(\v2\x1a.tsigma.metric.v1.DetectorR\tdetectorsB\x12\n" +
+	"\x10_protected_phaseB\x13\n" +
+	"\x11_permissive_phaseB\x13\n" +
+	"\x11_pedestrian_phaseB\x1a\n" +
+	"\x18_transit_signal_priorityB\x06\n" +
+	"\x04_mph\"\x87\x06\n" +
+	"\bDetector\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
+	"\achannel\x18\x02 \x01(\x05R\achannel\x12\x1a\n" +
+	"\bhardware\x18\x03 \x01(\tR\bhardware\x12'\n" +
+	"\x0fdetection_types\x18\x04 \x03(\tR\x0edetectionTypes\x12\x1b\n" +
+	"\tlane_type\x18\x05 \x01(\tR\blaneType\x12#\n" +
+	"\rmovement_type\x18\x06 \x01(\tR\fmovementType\x12$\n" +
+	"\vlane_number\x18\a \x01(\x05H\x00R\n" +
+	"laneNumber\x88\x01\x01\x128\n" +
+	"\x16distance_from_stop_bar\x18\b \x01(\x01H\x01R\x13distanceFromStopBar\x88\x01\x01\x121\n" +
+	"\x12decision_point_sec\x18\t \x01(\x01H\x02R\x10decisionPointSec\x88\x01\x01\x129\n" +
+	"\x16latency_correction_sec\x18\n" +
+	" \x01(\x01H\x03R\x14latencyCorrectionSec\x88\x01\x01\x12-\n" +
+	"\x10min_speed_filter\x18\v \x01(\x05H\x04R\x0eminSpeedFilter\x88\x01\x01\x121\n" +
+	"\x12movement_delay_sec\x18\f \x01(\x05H\x05R\x10movementDelaySec\x88\x01\x01\x129\n" +
+	"\n" +
+	"date_added\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\tdateAdded\x12D\n" +
+	"\rdate_disabled\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampH\x06R\fdateDisabled\x88\x01\x01B\x0e\n" +
+	"\f_lane_numberB\x19\n" +
+	"\x17_distance_from_stop_barB\x15\n" +
+	"\x13_decision_point_secB\x19\n" +
+	"\x17_latency_correction_secB\x13\n" +
+	"\x11_min_speed_filterB\x15\n" +
+	"\x13_movement_delay_secB\x10\n" +
+	"\x0e_date_disabled*a\n" +
 	"\vDeviceScope\x12\x1c\n" +
 	"\x18DEVICE_SCOPE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17DEVICE_SCOPE_CONTROLLER\x10\x01\x12\x17\n" +
@@ -1676,9 +2348,10 @@ const file_tsigma_metric_v1_metric_proto_rawDesc = "" +
 	"\x10PARAM_TYPE_FLOAT\x10\x03\x12\x13\n" +
 	"\x0fPARAM_TYPE_BOOL\x10\x04\x12\x17\n" +
 	"\x13PARAM_TYPE_DATETIME\x10\x05\x12\x18\n" +
-	"\x14PARAM_TYPE_SIGNAL_ID\x10\x062g\n" +
+	"\x14PARAM_TYPE_SIGNAL_ID\x10\x062\xcf\x01\n" +
 	"\x11MetricHostService\x12R\n" +
-	"\aConnect\x12 .tsigma.metric.v1.ConnectRequest\x1a!.tsigma.metric.v1.ConnectResponse(\x010\x01BPZNgithub.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/metric/v1;metricv1b\x06proto3"
+	"\aConnect\x12 .tsigma.metric.v1.ConnectRequest\x1a!.tsigma.metric.v1.ConnectResponse(\x010\x01\x12f\n" +
+	"\x0fGetSignalConfig\x12(.tsigma.metric.v1.GetSignalConfigRequest\x1a).tsigma.metric.v1.GetSignalConfigResponseBPZNgithub.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/metric/v1;metricv1b\x06proto3"
 
 var (
 	file_tsigma_metric_v1_metric_proto_rawDescOnce sync.Once
@@ -1693,33 +2366,41 @@ func file_tsigma_metric_v1_metric_proto_rawDescGZIP() []byte {
 }
 
 var file_tsigma_metric_v1_metric_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_tsigma_metric_v1_metric_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_tsigma_metric_v1_metric_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_tsigma_metric_v1_metric_proto_goTypes = []any{
-	(DeviceScope)(0),              // 0: tsigma.metric.v1.DeviceScope
-	(ReportCategory)(0),           // 1: tsigma.metric.v1.ReportCategory
-	(EstimatedTime)(0),            // 2: tsigma.metric.v1.EstimatedTime
-	(ParamType)(0),                // 3: tsigma.metric.v1.ParamType
-	(*ConnectRequest)(nil),        // 4: tsigma.metric.v1.ConnectRequest
-	(*ConnectResponse)(nil),       // 5: tsigma.metric.v1.ConnectResponse
-	(*Hello)(nil),                 // 6: tsigma.metric.v1.Hello
-	(*EventSelector)(nil),         // 7: tsigma.metric.v1.EventSelector
-	(*Health)(nil),                // 8: tsigma.metric.v1.Health
-	(*Start)(nil),                 // 9: tsigma.metric.v1.Start
-	(*CommittedBatch)(nil),        // 10: tsigma.metric.v1.CommittedBatch
-	(*Ack)(nil),                   // 11: tsigma.metric.v1.Ack
-	(*Report)(nil),                // 12: tsigma.metric.v1.Report
-	(*ParamField)(nil),            // 13: tsigma.metric.v1.ParamField
-	(*GenerateCall)(nil),          // 14: tsigma.metric.v1.GenerateCall
-	(*GenerateRequest)(nil),       // 15: tsigma.metric.v1.GenerateRequest
-	(*CancelGenerate)(nil),        // 16: tsigma.metric.v1.CancelGenerate
-	(*GenerateReply)(nil),         // 17: tsigma.metric.v1.GenerateReply
-	(*GenerateEnd)(nil),           // 18: tsigma.metric.v1.GenerateEnd
-	(*ViewModel)(nil),             // 19: tsigma.metric.v1.ViewModel
-	nil,                           // 20: tsigma.metric.v1.CommittedBatch.SignalTimezonesEntry
-	nil,                           // 21: tsigma.metric.v1.GenerateCall.SignalTimezonesEntry
-	(*timestamppb.Timestamp)(nil), // 22: google.protobuf.Timestamp
-	(*structpb.Value)(nil),        // 23: google.protobuf.Value
-	(*structpb.Struct)(nil),       // 24: google.protobuf.Struct
+	(DeviceScope)(0),                // 0: tsigma.metric.v1.DeviceScope
+	(ReportCategory)(0),             // 1: tsigma.metric.v1.ReportCategory
+	(EstimatedTime)(0),              // 2: tsigma.metric.v1.EstimatedTime
+	(ParamType)(0),                  // 3: tsigma.metric.v1.ParamType
+	(*ConnectRequest)(nil),          // 4: tsigma.metric.v1.ConnectRequest
+	(*ConnectResponse)(nil),         // 5: tsigma.metric.v1.ConnectResponse
+	(*Hello)(nil),                   // 6: tsigma.metric.v1.Hello
+	(*EventSelector)(nil),           // 7: tsigma.metric.v1.EventSelector
+	(*Health)(nil),                  // 8: tsigma.metric.v1.Health
+	(*Start)(nil),                   // 9: tsigma.metric.v1.Start
+	(*CommittedBatch)(nil),          // 10: tsigma.metric.v1.CommittedBatch
+	(*Ack)(nil),                     // 11: tsigma.metric.v1.Ack
+	(*Report)(nil),                  // 12: tsigma.metric.v1.Report
+	(*ParamField)(nil),              // 13: tsigma.metric.v1.ParamField
+	(*GenerateCall)(nil),            // 14: tsigma.metric.v1.GenerateCall
+	(*GenerateRequest)(nil),         // 15: tsigma.metric.v1.GenerateRequest
+	(*CancelGenerate)(nil),          // 16: tsigma.metric.v1.CancelGenerate
+	(*GenerateReply)(nil),           // 17: tsigma.metric.v1.GenerateReply
+	(*GenerateEnd)(nil),             // 18: tsigma.metric.v1.GenerateEnd
+	(*ViewModel)(nil),               // 19: tsigma.metric.v1.ViewModel
+	(*GetSignalConfigRequest)(nil),  // 20: tsigma.metric.v1.GetSignalConfigRequest
+	(*GetSignalConfigResponse)(nil), // 21: tsigma.metric.v1.GetSignalConfigResponse
+	(*SignalConfig)(nil),            // 22: tsigma.metric.v1.SignalConfig
+	(*SignalVersion)(nil),           // 23: tsigma.metric.v1.SignalVersion
+	(*Approach)(nil),                // 24: tsigma.metric.v1.Approach
+	(*Detector)(nil),                // 25: tsigma.metric.v1.Detector
+	nil,                             // 26: tsigma.metric.v1.CommittedBatch.SignalTimezonesEntry
+	nil,                             // 27: tsigma.metric.v1.CommittedBatch.SignalConfigRevisionsEntry
+	nil,                             // 28: tsigma.metric.v1.GenerateCall.SignalTimezonesEntry
+	nil,                             // 29: tsigma.metric.v1.GenerateCall.SignalConfigRevisionsEntry
+	(*timestamppb.Timestamp)(nil),   // 30: google.protobuf.Timestamp
+	(*structpb.Value)(nil),          // 31: google.protobuf.Value
+	(*structpb.Struct)(nil),         // 32: google.protobuf.Struct
 }
 var file_tsigma_metric_v1_metric_proto_depIdxs = []int32{
 	6,  // 0: tsigma.metric.v1.ConnectRequest.hello:type_name -> tsigma.metric.v1.Hello
@@ -1733,25 +2414,36 @@ var file_tsigma_metric_v1_metric_proto_depIdxs = []int32{
 	0,  // 8: tsigma.metric.v1.Hello.scopes:type_name -> tsigma.metric.v1.DeviceScope
 	7,  // 9: tsigma.metric.v1.Hello.events:type_name -> tsigma.metric.v1.EventSelector
 	12, // 10: tsigma.metric.v1.Hello.reports:type_name -> tsigma.metric.v1.Report
-	22, // 11: tsigma.metric.v1.CommittedBatch.committed_at:type_name -> google.protobuf.Timestamp
-	20, // 12: tsigma.metric.v1.CommittedBatch.signal_timezones:type_name -> tsigma.metric.v1.CommittedBatch.SignalTimezonesEntry
-	1,  // 13: tsigma.metric.v1.Report.category:type_name -> tsigma.metric.v1.ReportCategory
-	2,  // 14: tsigma.metric.v1.Report.estimated_time:type_name -> tsigma.metric.v1.EstimatedTime
-	13, // 15: tsigma.metric.v1.Report.params:type_name -> tsigma.metric.v1.ParamField
-	3,  // 16: tsigma.metric.v1.ParamField.type:type_name -> tsigma.metric.v1.ParamType
-	23, // 17: tsigma.metric.v1.ParamField.default:type_name -> google.protobuf.Value
-	15, // 18: tsigma.metric.v1.GenerateCall.request:type_name -> tsigma.metric.v1.GenerateRequest
-	21, // 19: tsigma.metric.v1.GenerateCall.signal_timezones:type_name -> tsigma.metric.v1.GenerateCall.SignalTimezonesEntry
-	24, // 20: tsigma.metric.v1.GenerateRequest.params:type_name -> google.protobuf.Struct
-	19, // 21: tsigma.metric.v1.GenerateReply.view_model:type_name -> tsigma.metric.v1.ViewModel
-	18, // 22: tsigma.metric.v1.GenerateReply.end:type_name -> tsigma.metric.v1.GenerateEnd
-	4,  // 23: tsigma.metric.v1.MetricHostService.Connect:input_type -> tsigma.metric.v1.ConnectRequest
-	5,  // 24: tsigma.metric.v1.MetricHostService.Connect:output_type -> tsigma.metric.v1.ConnectResponse
-	24, // [24:25] is the sub-list for method output_type
-	23, // [23:24] is the sub-list for method input_type
-	23, // [23:23] is the sub-list for extension type_name
-	23, // [23:23] is the sub-list for extension extendee
-	0,  // [0:23] is the sub-list for field type_name
+	30, // 11: tsigma.metric.v1.CommittedBatch.committed_at:type_name -> google.protobuf.Timestamp
+	26, // 12: tsigma.metric.v1.CommittedBatch.signal_timezones:type_name -> tsigma.metric.v1.CommittedBatch.SignalTimezonesEntry
+	27, // 13: tsigma.metric.v1.CommittedBatch.signal_config_revisions:type_name -> tsigma.metric.v1.CommittedBatch.SignalConfigRevisionsEntry
+	1,  // 14: tsigma.metric.v1.Report.category:type_name -> tsigma.metric.v1.ReportCategory
+	2,  // 15: tsigma.metric.v1.Report.estimated_time:type_name -> tsigma.metric.v1.EstimatedTime
+	13, // 16: tsigma.metric.v1.Report.params:type_name -> tsigma.metric.v1.ParamField
+	3,  // 17: tsigma.metric.v1.ParamField.type:type_name -> tsigma.metric.v1.ParamType
+	31, // 18: tsigma.metric.v1.ParamField.default:type_name -> google.protobuf.Value
+	15, // 19: tsigma.metric.v1.GenerateCall.request:type_name -> tsigma.metric.v1.GenerateRequest
+	28, // 20: tsigma.metric.v1.GenerateCall.signal_timezones:type_name -> tsigma.metric.v1.GenerateCall.SignalTimezonesEntry
+	29, // 21: tsigma.metric.v1.GenerateCall.signal_config_revisions:type_name -> tsigma.metric.v1.GenerateCall.SignalConfigRevisionsEntry
+	32, // 22: tsigma.metric.v1.GenerateRequest.params:type_name -> google.protobuf.Struct
+	19, // 23: tsigma.metric.v1.GenerateReply.view_model:type_name -> tsigma.metric.v1.ViewModel
+	18, // 24: tsigma.metric.v1.GenerateReply.end:type_name -> tsigma.metric.v1.GenerateEnd
+	22, // 25: tsigma.metric.v1.GetSignalConfigResponse.signals:type_name -> tsigma.metric.v1.SignalConfig
+	23, // 26: tsigma.metric.v1.SignalConfig.versions:type_name -> tsigma.metric.v1.SignalVersion
+	30, // 27: tsigma.metric.v1.SignalVersion.effective_from:type_name -> google.protobuf.Timestamp
+	24, // 28: tsigma.metric.v1.SignalVersion.approaches:type_name -> tsigma.metric.v1.Approach
+	25, // 29: tsigma.metric.v1.Approach.detectors:type_name -> tsigma.metric.v1.Detector
+	30, // 30: tsigma.metric.v1.Detector.date_added:type_name -> google.protobuf.Timestamp
+	30, // 31: tsigma.metric.v1.Detector.date_disabled:type_name -> google.protobuf.Timestamp
+	4,  // 32: tsigma.metric.v1.MetricHostService.Connect:input_type -> tsigma.metric.v1.ConnectRequest
+	20, // 33: tsigma.metric.v1.MetricHostService.GetSignalConfig:input_type -> tsigma.metric.v1.GetSignalConfigRequest
+	5,  // 34: tsigma.metric.v1.MetricHostService.Connect:output_type -> tsigma.metric.v1.ConnectResponse
+	21, // 35: tsigma.metric.v1.MetricHostService.GetSignalConfig:output_type -> tsigma.metric.v1.GetSignalConfigResponse
+	34, // [34:36] is the sub-list for method output_type
+	32, // [32:34] is the sub-list for method input_type
+	32, // [32:32] is the sub-list for extension type_name
+	32, // [32:32] is the sub-list for extension extendee
+	0,  // [0:32] is the sub-list for field type_name
 }
 
 func init() { file_tsigma_metric_v1_metric_proto_init() }
@@ -1776,13 +2468,16 @@ func file_tsigma_metric_v1_metric_proto_init() {
 		(*GenerateReply_RowsArrowIpc)(nil),
 		(*GenerateReply_End)(nil),
 	}
+	file_tsigma_metric_v1_metric_proto_msgTypes[19].OneofWrappers = []any{}
+	file_tsigma_metric_v1_metric_proto_msgTypes[20].OneofWrappers = []any{}
+	file_tsigma_metric_v1_metric_proto_msgTypes[21].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_tsigma_metric_v1_metric_proto_rawDesc), len(file_tsigma_metric_v1_metric_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   18,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
