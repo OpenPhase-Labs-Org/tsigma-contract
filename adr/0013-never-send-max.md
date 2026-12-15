@@ -25,7 +25,7 @@ the limit just defers the break to the next larger payload.
 - A method's stream carries only small structured messages; its assignments change by
   delta, so no message grows with the whole fleet. Its events go to its sink, not
   the plugin connection ([0022](0022-method-publishes-to-the-sink-it-is-given.md)).
-- Committed batches to a metric plugin and a report's rows from `Generate` are
+- Committed batches to a metric plugin and a report's rows in a `GenerateReply` are
   streamed as bounded Arrow batches.
 - An RPC added later that could carry an unbounded payload streams.
 - Related: [0012](0012-wire-types-arrow-protobuf.md),

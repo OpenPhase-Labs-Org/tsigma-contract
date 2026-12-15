@@ -3,11 +3,12 @@
 
 // TSIGMA Contract - Metric subsystem (derived data and the reports served from it).
 //
-// [DESIGN-CHECK: connection model. This service is written with the host
-// calling the plugin. Under PROTOCOL.md every plugin dials the host and the
-// host serves each subsystem's service (ADR-0007), so this service is still to
-// be written to that model: whether the metric plugin keeps one long-lived
-// stream or holds a stream plus ordinary calls is open. Do not pick.]
+// CONNECTION: the plugin dials the host (ADR-0007, PROTOCOL.md). The host serves
+// MetricHostService and the plugin is its client. A plugin opens ONE long-lived
+// bidirectional stream, Connect, and everything below travels on it: the plugin's
+// description, the committed events the host feeds it, its acknowledgements, the
+// host's report calls and the plugin's replies, and its health. The open stream is
+// the plugin's liveness.
 //
 // A metric plugin builds derived data -- aggregations, rollups, a metrics
 // platform's tables -- from events as the host stores them, and serves the
@@ -15,42 +16,53 @@
 // it is fed while it runs, and the host calls it for a report whenever one is
 // requested or scheduled.
 //
-// FED: after each commit the host streams the committed events the plugin
-// declared to it, as Arrow record batches (TYPES.md, "Committed events"). The
-// plugin writes what it derives to its OWN tables, in its own namespace, with
-// database credentials the operator configures for it; the host never gives a
-// plugin access to the host's data in the database.
+// IDENTITY: the call carries "authorization: Bearer <token>". The operator binds
+// each token to one plugin id. Hello.plugin_id must equal the token's id (else
+// PERMISSION_DENIED); an unknown token is UNAUTHENTICATED. One live stream per
+// plugin id: a newer Connect replaces the older one, which the host ends with
+// ABORTED.
+//
+// FED: after each commit the host sends the committed events the plugin declared
+// in Hello, as Arrow record batches (TYPES.md, "Committed events"). The plugin
+// writes what it derives to its OWN tables, in its own namespace, with database
+// credentials the operator configures for it; the host never gives a plugin
+// access to the host's data in the database.
 //
 // POSITION: the host keeps each plugin's position. The plugin acknowledges a
-// batch only after it has durably written what it derived from it; on
-// reconnect the host resumes after the last acknowledged batch. A plugin
-// therefore sees a batch at least once, and must make its writes idempotent,
-// keyed on all of (signal_id, sequence, event_time, event_code, event_param);
-// see TYPES.md, "Committed events".
+// position only after it has durably written what it derived from ALL of that
+// position's parts (CommittedBatch.final). On reconnect the host resumes after the
+// last acknowledged position and resends an unacknowledged position from part 0.
+// A plugin therefore may see a position more than once and must make its writes
+// idempotent: either keyed on all of (signal_id, sequence, event_time, event_code,
+// event_param) (TYPES.md, "Committed events"), or by recording the (position, part)
+// it has applied in the same transaction as its writes and skipping a repeat. Acks
+// are cumulative and in order: an Ack for a position the host never sent, or one
+// going backward, ends the stream with INVALID_ARGUMENT.
 //
 // INGEST NEVER WAITS: the host stores events whether or not a plugin is keeping
 // up. A slow or stopped plugin falls behind and catches up from its position.
 //
-// REPORTS: a plugin describes the reports it serves, each with its parameter
-// schema. Generate runs one report, for one signal or many and any time range,
-// from the plugin's own data, and returns a STRUCTURED VIEW-MODEL (protobuf)
-// followed by server-streamed Apache Arrow record batches of rows. The host
-// decides who may run which report before calling Generate.
+// REPORTS: a plugin describes the reports it serves in Hello, each with its
+// parameter schema. The host sends a GenerateCall for one report, for one signal
+// or many and any time range; the plugin answers from its own data with a
+// STRUCTURED VIEW-MODEL (protobuf) followed by Apache Arrow record batches of
+// rows, then an end. The host decides who may run which report before it calls.
+// The plugin may run several calls at once and interleave their replies with its
+// Acks; replies carry the call id. Every message stays well under the gRPC cap.
 //
 // CRITICAL substrate tell (see TYPES.md "Report view-models"):
 //   A report NEVER returns a host-native table object on the wire.
 //   Small/structured result -> protobuf view-model. Bulk rows -> Apache Arrow
-//   record batches, server-streamed (a large result is a SEQUENCE of bounded
-//   batches, never one max-sized blob - see PROTOCOL.md "Message size
-//   invariant").
+//   record batches (a large result is a SEQUENCE of bounded batches, never one
+//   max-sized blob - see PROTOCOL.md "Message size invariant").
 //
 // Browser-side metric modules are WebAssembly and are not part of this service
 // (ADR-0026).
 //
 // Wire types (see TYPES.md):
 //   - committed events -> Apache Arrow record batches (bytes, IPC stream)
-//   - report rows -> Apache Arrow record batches, server-streamed
-//   - describe, report view-models, control, acknowledgements -> protobuf
+//   - report rows -> Apache Arrow record batches
+//   - hello, report view-models, control, acknowledgements -> protobuf
 //
 // Per-subsystem versioning: v1, independently versioned from the other
 // subsystems (PROTOCOL.md section 5). Self-contained; depends only on
@@ -65,34 +77,15 @@ import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/metric/v1;metricv1";
 
-// ===========================================================================
-// IMPLEMENT-SIDE (host -> plugin)
-// ===========================================================================
-
-// MetricService is implemented by a metric plugin and called by the host.
-service MetricService {
-  // Describe returns the plugin's identity, the events it declares, and the
-  // reports it serves, so the host can register it, send it exactly those
-  // events, and publish its reports.
-  rpc Describe(DescribeRequest) returns (DescribeResponse);
-
-  // HealthCheck reports the plugin's domain readiness, distinct from the
-  // liveness of its connection (PROTOCOL.md section 3): for
-  // example, whether it can reach its own database.
-  rpc HealthCheck(HealthCheckRequest) returns (HealthCheckResponse);
-
-  // Consume is long-lived. The host sends committed batches in commit order,
-  // starting after the plugin's last acknowledged position; the plugin sends an
-  // Ack for each batch once it has durably written what it derived from it.
-  // The host keeps the acknowledged position. Either side may end the stream;
-  // the host reconnects and resumes after the last acknowledged batch.
-  rpc Consume(stream ConsumeRequest) returns (stream ConsumeResponse);
-
-  // Generate runs one of the plugin's reports for validated params and returns
-  // a structured view-model, followed by Arrow record batches of rows. The
-  // host calls it when a report is requested or a scheduled run is due; the
-  // plugin answers from its own data.
-  rpc Generate(GenerateRequest) returns (stream GenerateResponse);
+// MetricHostService is served by the host and called by a metric plugin.
+service MetricHostService {
+  // Connect is long-lived and bidirectional, opened by the plugin. The plugin's
+  // first message is Hello. The host answers with Start, then sends committed
+  // batches in commit order and report calls as they come; the plugin sends Acks,
+  // call replies and health changes. Either side may end the stream; the plugin
+  // reconnects with backoff and the host resumes after the last acknowledged
+  // position.
+  rpc Connect(stream ConnectRequest) returns (stream ConnectResponse);
 }
 
 // DeviceScope is which kind of events a plugin consumes: controller events
@@ -103,10 +96,40 @@ enum DeviceScope {
   DEVICE_SCOPE_SENSOR = 2;
 }
 
-message DescribeRequest {}
+// ConnectRequest is one message from the plugin on the Connect stream.
+message ConnectRequest {
+  oneof payload {
+    // Sent once, first.
+    Hello hello = 1;
+    // Confirms everything up to and including a position.
+    Ack ack = 2;
+    // One item of the reply to a GenerateCall.
+    GenerateReply generate_reply = 3;
+    // Sent whenever the plugin's readiness changes; the stream itself is the
+    // liveness signal.
+    Health health = 4;
+  }
+}
 
-message DescribeResponse {
-  string name = 1;          // registry key, e.g. "atspm-aggregations"
+// ConnectResponse is one message from the host on the Connect stream.
+message ConnectResponse {
+  oneof payload {
+    // Sent once, after Hello: where this stream resumes.
+    Start start = 1;
+    // One committed batch, in commit order.
+    CommittedBatch batch = 2;
+    // Run one report.
+    GenerateCall generate_call = 3;
+    // The caller went away or is too slow: stop that call and send its end.
+    CancelGenerate cancel_generate = 4;
+  }
+}
+
+// Hello identifies the plugin and describes what it needs and serves, so the host
+// can send it exactly those events and publish its reports.
+message Hello {
+  // The plugin's id: the operator-set name its token is bound to.
+  string plugin_id = 1;
   string description = 2;
   // Version of this plugin build. Recorded with the plugin's position, so a
   // derived table can be traced to the build that wrote it.
@@ -114,12 +137,9 @@ message DescribeResponse {
   repeated DeviceScope scopes = 4;
   // The events the plugin needs. The host sends exactly these and no others.
   // Empty = every event.
-  repeated EventSelector events = 6;
+  repeated EventSelector events = 5;
   // The reports this plugin serves. Empty = it serves none.
-  repeated Report reports = 7;
-
-  reserved 5;
-  reserved "event_codes";
+  repeated Report reports = 6;
 }
 
 // EventSelector selects events by code, optionally narrowed to specific
@@ -131,34 +151,22 @@ message EventSelector {
   repeated uint32 params = 2;
 }
 
-message HealthCheckRequest {}
-
-message HealthCheckResponse {
+message Health {
   bool healthy = 1;
   // Optional human-readable detail; empty when healthy. Not used for control
   // flow.
   string detail = 2;
 }
 
-// ConsumeRequest is one message from the host on the Consume stream.
-message ConsumeRequest {
-  oneof payload {
-    // Sent once, first: where this stream resumes.
-    Start start = 1;
-    // One committed batch, in commit order.
-    CommittedBatch batch = 2;
-  }
-}
-
 message Start {
   // The position the stream resumes after: the plugin's last acknowledged
-  // position as the host holds it. Empty = from the plugin's configured start.
+  // position as the host holds it. Empty = from the start of what the host retains.
   string resume_after = 1;
 }
 
 // CommittedBatch is one commit's events for this plugin. A large commit is sent
 // as several CommittedBatch messages sharing a position, each well under the
-// gRPC cap (ADR-0013); only the last has final = true.
+// gRPC cap (ADR-0013), numbered by part from 0; only the last has final = true.
 message CommittedBatch {
   // Opaque, host-assigned position of the commit, in commit order. The plugin
   // echoes it in Ack.
@@ -170,17 +178,15 @@ message CommittedBatch {
   bytes events_arrow_ipc = 3;
   // True on the last message of this position.
   bool final = 4;
-}
-
-// ConsumeResponse is one message from the plugin on the Consume stream.
-message ConsumeResponse {
-  oneof payload {
-    Ack ack = 1;
-  }
+  // IANA time zone of each signal in this batch, for bin alignment.
+  map<string, string> signal_timezones = 5;
+  // Index of this message within its position, from 0. A resend of an
+  // unacknowledged position repeats the same parts in the same order.
+  uint32 part = 6;
 }
 
 // Ack confirms the plugin has durably written everything it derived from the
-// batches up to and including this position.
+// position, all parts included.
 message Ack {
   string position = 1;
 }
@@ -199,13 +205,13 @@ message Report {
   repeated string export_formats = 6;   // default ["csv","json"]; e.g. add "ndjson"
 
   // Parameter schema for this report, which the host publishes on its API and
-  // validates required keys against before Generate. Tunable defaults declared
+  // validates required keys against before the call. Tunable defaults declared
   // here feed the host's default resolution: per-request value, then
   // operator-configured default, then the plugin's own default.
   repeated ParamField params = 7;
 }
 
-// ReportCategory is a report's cost class, declared at Describe so a host can
+// ReportCategory is a report's cost class, declared in Hello so a host can
 // route and schedule it without running it first.
 enum ReportCategory {
   REPORT_CATEGORY_UNSPECIFIED = 0;
@@ -238,6 +244,8 @@ message ParamField {
   google.protobuf.Value default = 5;
   // For enumerated params (e.g. bin_size in {"15min","hour","day"}).
   repeated string enum_values = 6;
+  // True when the value is a JSON array of `type` rather than one value.
+  bool list = 7;
 }
 
 enum ParamType {
@@ -247,10 +255,25 @@ enum ParamType {
   PARAM_TYPE_FLOAT = 3;
   PARAM_TYPE_BOOL = 4;
   PARAM_TYPE_DATETIME = 5;  // ISO-8601 string on the wire; host/plugin parse to instant
+  // A signal id (a string). The host fills GenerateCall.signal_timezones with the
+  // zone of every signal named by a param of this type, scalar or list.
+  PARAM_TYPE_SIGNAL_ID = 6;
+}
+
+// GenerateCall asks the plugin to run one report.
+message GenerateCall {
+  // Chosen by the host; unique among the stream's calls in flight. Every reply
+  // to this call carries it.
+  string call_id = 1;
+  GenerateRequest request = 2;
+  // IANA time zone of each signal named by a PARAM_TYPE_SIGNAL_ID param, so the
+  // plugin aligns bins to the signal's local time. A signal with no zone of its
+  // own gets the agency's.
+  map<string, string> signal_timezones = 3;
 }
 
 message GenerateRequest {
-  // The report to run: a Report.name from this plugin's Describe.
+  // The report to run: a Report.name from this plugin's Hello.
   string report = 1;
 
   // Validated params as a JSON-shaped struct. The host has already checked
@@ -258,30 +281,48 @@ message GenerateRequest {
   // typed representation and runs full validation.
   google.protobuf.Struct params = 2;
 
-  // Requested export format, when this Generate serves an export or a
-  // scheduled run that produces a document ("csv" | "json" | "ndjson").
-  // Empty => an interactive run. The host does the serialization from the
-  // view-model + Arrow rows; this only lets a plugin reject a format it does
-  // not support.
+  // Requested export format, when this call serves an export or a scheduled run
+  // that produces a document ("csv" | "json" | "ndjson"). Empty => an
+  // interactive run. The host does the serialization from the view-model +
+  // Arrow rows; this only lets a plugin reject a format it does not support.
   string export_format = 3;
 }
 
-// GenerateResponse is one item in the output stream: exactly one ViewModel
-// first, then zero or more Arrow record batches of rows. A small result (a
-// dashboard tile, summary KPIs) emits only the ViewModel.
+// CancelGenerate tells the plugin to stop a call. The plugin sends the call's
+// GenerateEnd with any code.
+message CancelGenerate {
+  string call_id = 1;
+}
+
+// GenerateReply is one item of the reply to a call: exactly one ViewModel first,
+// then zero or more Arrow record batches of rows, then exactly one GenerateEnd. A
+// small result (a dashboard tile, summary KPIs) sends only the ViewModel and the
+// end.
 //
 // The header carries only what a host needs to render a table ({columns,
 // empty, status}); it may be enriched additively later (ADR-0019).
-message GenerateResponse {
+message GenerateReply {
+  string call_id = 1;
   oneof payload {
     // The structured result header, sent exactly once, first.
-    ViewModel view_model = 1;
+    ViewModel view_model = 2;
 
     // One Apache Arrow record batch of result rows. The Arrow schema matches
-    // ViewModel.columns. Sent zero or more times after the ViewModel. Each
-    // batch stays well under the gRPC cap.
-    bytes rows_arrow_ipc = 2;
+    // ViewModel.columns. Each batch stays well under the gRPC cap.
+    bytes rows_arrow_ipc = 3;
+
+    // The end of the call, sent exactly once, last.
+    GenerateEnd end = 4;
   }
+}
+
+// GenerateEnd closes a call. code is a gRPC status code number: 0 OK, 3
+// INVALID_ARGUMENT (bad params), 5 NOT_FOUND (unknown report), 13 INTERNAL, 14
+// UNAVAILABLE.
+message GenerateEnd {
+  uint32 code = 1;
+  // Human-readable detail; empty on success.
+  string message = 2;
 }
 
 // ViewModel is the structured, host-renderable header of a report's result -

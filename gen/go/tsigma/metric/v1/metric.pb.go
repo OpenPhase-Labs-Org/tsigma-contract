@@ -3,11 +3,12 @@
 
 // TSIGMA Contract - Metric subsystem (derived data and the reports served from it).
 //
-// [DESIGN-CHECK: connection model. This service is written with the host
-// calling the plugin. Under PROTOCOL.md every plugin dials the host and the
-// host serves each subsystem's service (ADR-0007), so this service is still to
-// be written to that model: whether the metric plugin keeps one long-lived
-// stream or holds a stream plus ordinary calls is open. Do not pick.]
+// CONNECTION: the plugin dials the host (ADR-0007, PROTOCOL.md). The host serves
+// MetricHostService and the plugin is its client. A plugin opens ONE long-lived
+// bidirectional stream, Connect, and everything below travels on it: the plugin's
+// description, the committed events the host feeds it, its acknowledgements, the
+// host's report calls and the plugin's replies, and its health. The open stream is
+// the plugin's liveness.
 //
 // A metric plugin builds derived data -- aggregations, rollups, a metrics
 // platform's tables -- from events as the host stores them, and serves the
@@ -15,42 +16,53 @@
 // it is fed while it runs, and the host calls it for a report whenever one is
 // requested or scheduled.
 //
-// FED: after each commit the host streams the committed events the plugin
-// declared to it, as Arrow record batches (TYPES.md, "Committed events"). The
-// plugin writes what it derives to its OWN tables, in its own namespace, with
-// database credentials the operator configures for it; the host never gives a
-// plugin access to the host's data in the database.
+// IDENTITY: the call carries "authorization: Bearer <token>". The operator binds
+// each token to one plugin id. Hello.plugin_id must equal the token's id (else
+// PERMISSION_DENIED); an unknown token is UNAUTHENTICATED. One live stream per
+// plugin id: a newer Connect replaces the older one, which the host ends with
+// ABORTED.
+//
+// FED: after each commit the host sends the committed events the plugin declared
+// in Hello, as Arrow record batches (TYPES.md, "Committed events"). The plugin
+// writes what it derives to its OWN tables, in its own namespace, with database
+// credentials the operator configures for it; the host never gives a plugin
+// access to the host's data in the database.
 //
 // POSITION: the host keeps each plugin's position. The plugin acknowledges a
-// batch only after it has durably written what it derived from it; on
-// reconnect the host resumes after the last acknowledged batch. A plugin
-// therefore sees a batch at least once, and must make its writes idempotent,
-// keyed on all of (signal_id, sequence, event_time, event_code, event_param);
-// see TYPES.md, "Committed events".
+// position only after it has durably written what it derived from ALL of that
+// position's parts (CommittedBatch.final). On reconnect the host resumes after the
+// last acknowledged position and resends an unacknowledged position from part 0.
+// A plugin therefore may see a position more than once and must make its writes
+// idempotent: either keyed on all of (signal_id, sequence, event_time, event_code,
+// event_param) (TYPES.md, "Committed events"), or by recording the (position, part)
+// it has applied in the same transaction as its writes and skipping a repeat. Acks
+// are cumulative and in order: an Ack for a position the host never sent, or one
+// going backward, ends the stream with INVALID_ARGUMENT.
 //
 // INGEST NEVER WAITS: the host stores events whether or not a plugin is keeping
 // up. A slow or stopped plugin falls behind and catches up from its position.
 //
-// REPORTS: a plugin describes the reports it serves, each with its parameter
-// schema. Generate runs one report, for one signal or many and any time range,
-// from the plugin's own data, and returns a STRUCTURED VIEW-MODEL (protobuf)
-// followed by server-streamed Apache Arrow record batches of rows. The host
-// decides who may run which report before calling Generate.
+// REPORTS: a plugin describes the reports it serves in Hello, each with its
+// parameter schema. The host sends a GenerateCall for one report, for one signal
+// or many and any time range; the plugin answers from its own data with a
+// STRUCTURED VIEW-MODEL (protobuf) followed by Apache Arrow record batches of
+// rows, then an end. The host decides who may run which report before it calls.
+// The plugin may run several calls at once and interleave their replies with its
+// Acks; replies carry the call id. Every message stays well under the gRPC cap.
 //
 // CRITICAL substrate tell (see TYPES.md "Report view-models"):
 //   A report NEVER returns a host-native table object on the wire.
 //   Small/structured result -> protobuf view-model. Bulk rows -> Apache Arrow
-//   record batches, server-streamed (a large result is a SEQUENCE of bounded
-//   batches, never one max-sized blob - see PROTOCOL.md "Message size
-//   invariant").
+//   record batches (a large result is a SEQUENCE of bounded batches, never one
+//   max-sized blob - see PROTOCOL.md "Message size invariant").
 //
 // Browser-side metric modules are WebAssembly and are not part of this service
 // (ADR-0026).
 //
 // Wire types (see TYPES.md):
 //   - committed events -> Apache Arrow record batches (bytes, IPC stream)
-//   - report rows -> Apache Arrow record batches, server-streamed
-//   - describe, report view-models, control, acknowledgements -> protobuf
+//   - report rows -> Apache Arrow record batches
+//   - hello, report view-models, control, acknowledgements -> protobuf
 //
 // Per-subsystem versioning: v1, independently versioned from the other
 // subsystems (PROTOCOL.md section 5). Self-contained; depends only on
@@ -132,7 +144,7 @@ func (DeviceScope) EnumDescriptor() ([]byte, []int) {
 	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{0}
 }
 
-// ReportCategory is a report's cost class, declared at Describe so a host can
+// ReportCategory is a report's cost class, declared in Hello so a host can
 // route and schedule it without running it first.
 type ReportCategory int32
 
@@ -249,6 +261,9 @@ const (
 	ParamType_PARAM_TYPE_FLOAT       ParamType = 3
 	ParamType_PARAM_TYPE_BOOL        ParamType = 4
 	ParamType_PARAM_TYPE_DATETIME    ParamType = 5 // ISO-8601 string on the wire; host/plugin parse to instant
+	// A signal id (a string). The host fills GenerateCall.signal_timezones with the
+	// zone of every signal named by a param of this type, scalar or list.
+	ParamType_PARAM_TYPE_SIGNAL_ID ParamType = 6
 )
 
 // Enum value maps for ParamType.
@@ -260,6 +275,7 @@ var (
 		3: "PARAM_TYPE_FLOAT",
 		4: "PARAM_TYPE_BOOL",
 		5: "PARAM_TYPE_DATETIME",
+		6: "PARAM_TYPE_SIGNAL_ID",
 	}
 	ParamType_value = map[string]int32{
 		"PARAM_TYPE_UNSPECIFIED": 0,
@@ -268,6 +284,7 @@ var (
 		"PARAM_TYPE_FLOAT":       3,
 		"PARAM_TYPE_BOOL":        4,
 		"PARAM_TYPE_DATETIME":    5,
+		"PARAM_TYPE_SIGNAL_ID":   6,
 	}
 )
 
@@ -298,26 +315,34 @@ func (ParamType) EnumDescriptor() ([]byte, []int) {
 	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{3}
 }
 
-type DescribeRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+// ConnectRequest is one message from the plugin on the Connect stream.
+type ConnectRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Payload:
+	//
+	//	*ConnectRequest_Hello
+	//	*ConnectRequest_Ack
+	//	*ConnectRequest_GenerateReply
+	//	*ConnectRequest_Health
+	Payload       isConnectRequest_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *DescribeRequest) Reset() {
-	*x = DescribeRequest{}
+func (x *ConnectRequest) Reset() {
+	*x = ConnectRequest{}
 	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *DescribeRequest) String() string {
+func (x *ConnectRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*DescribeRequest) ProtoMessage() {}
+func (*ConnectRequest) ProtoMessage() {}
 
-func (x *DescribeRequest) ProtoReflect() protoreflect.Message {
+func (x *ConnectRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -329,43 +354,241 @@ func (x *DescribeRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use DescribeRequest.ProtoReflect.Descriptor instead.
-func (*DescribeRequest) Descriptor() ([]byte, []int) {
+// Deprecated: Use ConnectRequest.ProtoReflect.Descriptor instead.
+func (*ConnectRequest) Descriptor() ([]byte, []int) {
 	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{0}
 }
 
-type DescribeResponse struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	Name        string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"` // registry key, e.g. "atspm-aggregations"
-	Description string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+func (x *ConnectRequest) GetPayload() isConnectRequest_Payload {
+	if x != nil {
+		return x.Payload
+	}
+	return nil
+}
+
+func (x *ConnectRequest) GetHello() *Hello {
+	if x != nil {
+		if x, ok := x.Payload.(*ConnectRequest_Hello); ok {
+			return x.Hello
+		}
+	}
+	return nil
+}
+
+func (x *ConnectRequest) GetAck() *Ack {
+	if x != nil {
+		if x, ok := x.Payload.(*ConnectRequest_Ack); ok {
+			return x.Ack
+		}
+	}
+	return nil
+}
+
+func (x *ConnectRequest) GetGenerateReply() *GenerateReply {
+	if x != nil {
+		if x, ok := x.Payload.(*ConnectRequest_GenerateReply); ok {
+			return x.GenerateReply
+		}
+	}
+	return nil
+}
+
+func (x *ConnectRequest) GetHealth() *Health {
+	if x != nil {
+		if x, ok := x.Payload.(*ConnectRequest_Health); ok {
+			return x.Health
+		}
+	}
+	return nil
+}
+
+type isConnectRequest_Payload interface {
+	isConnectRequest_Payload()
+}
+
+type ConnectRequest_Hello struct {
+	// Sent once, first.
+	Hello *Hello `protobuf:"bytes,1,opt,name=hello,proto3,oneof"`
+}
+
+type ConnectRequest_Ack struct {
+	// Confirms everything up to and including a position.
+	Ack *Ack `protobuf:"bytes,2,opt,name=ack,proto3,oneof"`
+}
+
+type ConnectRequest_GenerateReply struct {
+	// One item of the reply to a GenerateCall.
+	GenerateReply *GenerateReply `protobuf:"bytes,3,opt,name=generate_reply,json=generateReply,proto3,oneof"`
+}
+
+type ConnectRequest_Health struct {
+	// Sent whenever the plugin's readiness changes; the stream itself is the
+	// liveness signal.
+	Health *Health `protobuf:"bytes,4,opt,name=health,proto3,oneof"`
+}
+
+func (*ConnectRequest_Hello) isConnectRequest_Payload() {}
+
+func (*ConnectRequest_Ack) isConnectRequest_Payload() {}
+
+func (*ConnectRequest_GenerateReply) isConnectRequest_Payload() {}
+
+func (*ConnectRequest_Health) isConnectRequest_Payload() {}
+
+// ConnectResponse is one message from the host on the Connect stream.
+type ConnectResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Payload:
+	//
+	//	*ConnectResponse_Start
+	//	*ConnectResponse_Batch
+	//	*ConnectResponse_GenerateCall
+	//	*ConnectResponse_CancelGenerate
+	Payload       isConnectResponse_Payload `protobuf_oneof:"payload"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConnectResponse) Reset() {
+	*x = ConnectResponse{}
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConnectResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConnectResponse) ProtoMessage() {}
+
+func (x *ConnectResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConnectResponse.ProtoReflect.Descriptor instead.
+func (*ConnectResponse) Descriptor() ([]byte, []int) {
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ConnectResponse) GetPayload() isConnectResponse_Payload {
+	if x != nil {
+		return x.Payload
+	}
+	return nil
+}
+
+func (x *ConnectResponse) GetStart() *Start {
+	if x != nil {
+		if x, ok := x.Payload.(*ConnectResponse_Start); ok {
+			return x.Start
+		}
+	}
+	return nil
+}
+
+func (x *ConnectResponse) GetBatch() *CommittedBatch {
+	if x != nil {
+		if x, ok := x.Payload.(*ConnectResponse_Batch); ok {
+			return x.Batch
+		}
+	}
+	return nil
+}
+
+func (x *ConnectResponse) GetGenerateCall() *GenerateCall {
+	if x != nil {
+		if x, ok := x.Payload.(*ConnectResponse_GenerateCall); ok {
+			return x.GenerateCall
+		}
+	}
+	return nil
+}
+
+func (x *ConnectResponse) GetCancelGenerate() *CancelGenerate {
+	if x != nil {
+		if x, ok := x.Payload.(*ConnectResponse_CancelGenerate); ok {
+			return x.CancelGenerate
+		}
+	}
+	return nil
+}
+
+type isConnectResponse_Payload interface {
+	isConnectResponse_Payload()
+}
+
+type ConnectResponse_Start struct {
+	// Sent once, after Hello: where this stream resumes.
+	Start *Start `protobuf:"bytes,1,opt,name=start,proto3,oneof"`
+}
+
+type ConnectResponse_Batch struct {
+	// One committed batch, in commit order.
+	Batch *CommittedBatch `protobuf:"bytes,2,opt,name=batch,proto3,oneof"`
+}
+
+type ConnectResponse_GenerateCall struct {
+	// Run one report.
+	GenerateCall *GenerateCall `protobuf:"bytes,3,opt,name=generate_call,json=generateCall,proto3,oneof"`
+}
+
+type ConnectResponse_CancelGenerate struct {
+	// The caller went away or is too slow: stop that call and send its end.
+	CancelGenerate *CancelGenerate `protobuf:"bytes,4,opt,name=cancel_generate,json=cancelGenerate,proto3,oneof"`
+}
+
+func (*ConnectResponse_Start) isConnectResponse_Payload() {}
+
+func (*ConnectResponse_Batch) isConnectResponse_Payload() {}
+
+func (*ConnectResponse_GenerateCall) isConnectResponse_Payload() {}
+
+func (*ConnectResponse_CancelGenerate) isConnectResponse_Payload() {}
+
+// Hello identifies the plugin and describes what it needs and serves, so the host
+// can send it exactly those events and publish its reports.
+type Hello struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The plugin's id: the operator-set name its token is bound to.
+	PluginId    string `protobuf:"bytes,1,opt,name=plugin_id,json=pluginId,proto3" json:"plugin_id,omitempty"`
+	Description string `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
 	// Version of this plugin build. Recorded with the plugin's position, so a
 	// derived table can be traced to the build that wrote it.
 	Version string        `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`
 	Scopes  []DeviceScope `protobuf:"varint,4,rep,packed,name=scopes,proto3,enum=tsigma.metric.v1.DeviceScope" json:"scopes,omitempty"`
 	// The events the plugin needs. The host sends exactly these and no others.
 	// Empty = every event.
-	Events []*EventSelector `protobuf:"bytes,6,rep,name=events,proto3" json:"events,omitempty"`
+	Events []*EventSelector `protobuf:"bytes,5,rep,name=events,proto3" json:"events,omitempty"`
 	// The reports this plugin serves. Empty = it serves none.
-	Reports       []*Report `protobuf:"bytes,7,rep,name=reports,proto3" json:"reports,omitempty"`
+	Reports       []*Report `protobuf:"bytes,6,rep,name=reports,proto3" json:"reports,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *DescribeResponse) Reset() {
-	*x = DescribeResponse{}
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[1]
+func (x *Hello) Reset() {
+	*x = Hello{}
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *DescribeResponse) String() string {
+func (x *Hello) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*DescribeResponse) ProtoMessage() {}
+func (*Hello) ProtoMessage() {}
 
-func (x *DescribeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[1]
+func (x *Hello) ProtoReflect() protoreflect.Message {
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -376,47 +599,47 @@ func (x *DescribeResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use DescribeResponse.ProtoReflect.Descriptor instead.
-func (*DescribeResponse) Descriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{1}
+// Deprecated: Use Hello.ProtoReflect.Descriptor instead.
+func (*Hello) Descriptor() ([]byte, []int) {
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{2}
 }
 
-func (x *DescribeResponse) GetName() string {
+func (x *Hello) GetPluginId() string {
 	if x != nil {
-		return x.Name
+		return x.PluginId
 	}
 	return ""
 }
 
-func (x *DescribeResponse) GetDescription() string {
+func (x *Hello) GetDescription() string {
 	if x != nil {
 		return x.Description
 	}
 	return ""
 }
 
-func (x *DescribeResponse) GetVersion() string {
+func (x *Hello) GetVersion() string {
 	if x != nil {
 		return x.Version
 	}
 	return ""
 }
 
-func (x *DescribeResponse) GetScopes() []DeviceScope {
+func (x *Hello) GetScopes() []DeviceScope {
 	if x != nil {
 		return x.Scopes
 	}
 	return nil
 }
 
-func (x *DescribeResponse) GetEvents() []*EventSelector {
+func (x *Hello) GetEvents() []*EventSelector {
 	if x != nil {
 		return x.Events
 	}
 	return nil
 }
 
-func (x *DescribeResponse) GetReports() []*Report {
+func (x *Hello) GetReports() []*Report {
 	if x != nil {
 		return x.Reports
 	}
@@ -437,7 +660,7 @@ type EventSelector struct {
 
 func (x *EventSelector) Reset() {
 	*x = EventSelector{}
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[2]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -449,7 +672,7 @@ func (x *EventSelector) String() string {
 func (*EventSelector) ProtoMessage() {}
 
 func (x *EventSelector) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[2]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -462,7 +685,7 @@ func (x *EventSelector) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventSelector.ProtoReflect.Descriptor instead.
 func (*EventSelector) Descriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{2}
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *EventSelector) GetCode() uint32 {
@@ -479,43 +702,7 @@ func (x *EventSelector) GetParams() []uint32 {
 	return nil
 }
 
-type HealthCheckRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *HealthCheckRequest) Reset() {
-	*x = HealthCheckRequest{}
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[3]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *HealthCheckRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*HealthCheckRequest) ProtoMessage() {}
-
-func (x *HealthCheckRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[3]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use HealthCheckRequest.ProtoReflect.Descriptor instead.
-func (*HealthCheckRequest) Descriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{3}
-}
-
-type HealthCheckResponse struct {
+type Health struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Healthy bool                   `protobuf:"varint,1,opt,name=healthy,proto3" json:"healthy,omitempty"`
 	// Optional human-readable detail; empty when healthy. Not used for control
@@ -525,20 +712,20 @@ type HealthCheckResponse struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *HealthCheckResponse) Reset() {
-	*x = HealthCheckResponse{}
+func (x *Health) Reset() {
+	*x = Health{}
 	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *HealthCheckResponse) String() string {
+func (x *Health) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*HealthCheckResponse) ProtoMessage() {}
+func (*Health) ProtoMessage() {}
 
-func (x *HealthCheckResponse) ProtoReflect() protoreflect.Message {
+func (x *Health) ProtoReflect() protoreflect.Message {
 	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -550,114 +737,29 @@ func (x *HealthCheckResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use HealthCheckResponse.ProtoReflect.Descriptor instead.
-func (*HealthCheckResponse) Descriptor() ([]byte, []int) {
+// Deprecated: Use Health.ProtoReflect.Descriptor instead.
+func (*Health) Descriptor() ([]byte, []int) {
 	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{4}
 }
 
-func (x *HealthCheckResponse) GetHealthy() bool {
+func (x *Health) GetHealthy() bool {
 	if x != nil {
 		return x.Healthy
 	}
 	return false
 }
 
-func (x *HealthCheckResponse) GetDetail() string {
+func (x *Health) GetDetail() string {
 	if x != nil {
 		return x.Detail
 	}
 	return ""
 }
 
-// ConsumeRequest is one message from the host on the Consume stream.
-type ConsumeRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Types that are valid to be assigned to Payload:
-	//
-	//	*ConsumeRequest_Start
-	//	*ConsumeRequest_Batch
-	Payload       isConsumeRequest_Payload `protobuf_oneof:"payload"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ConsumeRequest) Reset() {
-	*x = ConsumeRequest{}
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[5]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ConsumeRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ConsumeRequest) ProtoMessage() {}
-
-func (x *ConsumeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[5]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ConsumeRequest.ProtoReflect.Descriptor instead.
-func (*ConsumeRequest) Descriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{5}
-}
-
-func (x *ConsumeRequest) GetPayload() isConsumeRequest_Payload {
-	if x != nil {
-		return x.Payload
-	}
-	return nil
-}
-
-func (x *ConsumeRequest) GetStart() *Start {
-	if x != nil {
-		if x, ok := x.Payload.(*ConsumeRequest_Start); ok {
-			return x.Start
-		}
-	}
-	return nil
-}
-
-func (x *ConsumeRequest) GetBatch() *CommittedBatch {
-	if x != nil {
-		if x, ok := x.Payload.(*ConsumeRequest_Batch); ok {
-			return x.Batch
-		}
-	}
-	return nil
-}
-
-type isConsumeRequest_Payload interface {
-	isConsumeRequest_Payload()
-}
-
-type ConsumeRequest_Start struct {
-	// Sent once, first: where this stream resumes.
-	Start *Start `protobuf:"bytes,1,opt,name=start,proto3,oneof"`
-}
-
-type ConsumeRequest_Batch struct {
-	// One committed batch, in commit order.
-	Batch *CommittedBatch `protobuf:"bytes,2,opt,name=batch,proto3,oneof"`
-}
-
-func (*ConsumeRequest_Start) isConsumeRequest_Payload() {}
-
-func (*ConsumeRequest_Batch) isConsumeRequest_Payload() {}
-
 type Start struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The position the stream resumes after: the plugin's last acknowledged
-	// position as the host holds it. Empty = from the plugin's configured start.
+	// position as the host holds it. Empty = from the start of what the host retains.
 	ResumeAfter   string `protobuf:"bytes,1,opt,name=resume_after,json=resumeAfter,proto3" json:"resume_after,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -665,7 +767,7 @@ type Start struct {
 
 func (x *Start) Reset() {
 	*x = Start{}
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[6]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -677,7 +779,7 @@ func (x *Start) String() string {
 func (*Start) ProtoMessage() {}
 
 func (x *Start) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[6]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -690,7 +792,7 @@ func (x *Start) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Start.ProtoReflect.Descriptor instead.
 func (*Start) Descriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{6}
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Start) GetResumeAfter() string {
@@ -702,7 +804,7 @@ func (x *Start) GetResumeAfter() string {
 
 // CommittedBatch is one commit's events for this plugin. A large commit is sent
 // as several CommittedBatch messages sharing a position, each well under the
-// gRPC cap (ADR-0013); only the last has final = true.
+// gRPC cap (ADR-0013), numbered by part from 0; only the last has final = true.
 type CommittedBatch struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Opaque, host-assigned position of the commit, in commit order. The plugin
@@ -714,14 +816,19 @@ type CommittedBatch struct {
 	// gives under "Committed events".
 	EventsArrowIpc []byte `protobuf:"bytes,3,opt,name=events_arrow_ipc,json=eventsArrowIpc,proto3" json:"events_arrow_ipc,omitempty"`
 	// True on the last message of this position.
-	Final         bool `protobuf:"varint,4,opt,name=final,proto3" json:"final,omitempty"`
+	Final bool `protobuf:"varint,4,opt,name=final,proto3" json:"final,omitempty"`
+	// IANA time zone of each signal in this batch, for bin alignment.
+	SignalTimezones map[string]string `protobuf:"bytes,5,rep,name=signal_timezones,json=signalTimezones,proto3" json:"signal_timezones,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// Index of this message within its position, from 0. A resend of an
+	// unacknowledged position repeats the same parts in the same order.
+	Part          uint32 `protobuf:"varint,6,opt,name=part,proto3" json:"part,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CommittedBatch) Reset() {
 	*x = CommittedBatch{}
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[7]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -733,7 +840,7 @@ func (x *CommittedBatch) String() string {
 func (*CommittedBatch) ProtoMessage() {}
 
 func (x *CommittedBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[7]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -746,7 +853,7 @@ func (x *CommittedBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommittedBatch.ProtoReflect.Descriptor instead.
 func (*CommittedBatch) Descriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{7}
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *CommittedBatch) GetPosition() string {
@@ -777,75 +884,22 @@ func (x *CommittedBatch) GetFinal() bool {
 	return false
 }
 
-// ConsumeResponse is one message from the plugin on the Consume stream.
-type ConsumeResponse struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Types that are valid to be assigned to Payload:
-	//
-	//	*ConsumeResponse_Ack
-	Payload       isConsumeResponse_Payload `protobuf_oneof:"payload"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ConsumeResponse) Reset() {
-	*x = ConsumeResponse{}
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[8]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ConsumeResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ConsumeResponse) ProtoMessage() {}
-
-func (x *ConsumeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[8]
+func (x *CommittedBatch) GetSignalTimezones() map[string]string {
 	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ConsumeResponse.ProtoReflect.Descriptor instead.
-func (*ConsumeResponse) Descriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{8}
-}
-
-func (x *ConsumeResponse) GetPayload() isConsumeResponse_Payload {
-	if x != nil {
-		return x.Payload
+		return x.SignalTimezones
 	}
 	return nil
 }
 
-func (x *ConsumeResponse) GetAck() *Ack {
+func (x *CommittedBatch) GetPart() uint32 {
 	if x != nil {
-		if x, ok := x.Payload.(*ConsumeResponse_Ack); ok {
-			return x.Ack
-		}
+		return x.Part
 	}
-	return nil
+	return 0
 }
-
-type isConsumeResponse_Payload interface {
-	isConsumeResponse_Payload()
-}
-
-type ConsumeResponse_Ack struct {
-	Ack *Ack `protobuf:"bytes,1,opt,name=ack,proto3,oneof"`
-}
-
-func (*ConsumeResponse_Ack) isConsumeResponse_Payload() {}
 
 // Ack confirms the plugin has durably written everything it derived from the
-// batches up to and including this position.
+// position, all parts included.
 type Ack struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Position      string                 `protobuf:"bytes,1,opt,name=position,proto3" json:"position,omitempty"`
@@ -855,7 +909,7 @@ type Ack struct {
 
 func (x *Ack) Reset() {
 	*x = Ack{}
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[9]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -867,7 +921,7 @@ func (x *Ack) String() string {
 func (*Ack) ProtoMessage() {}
 
 func (x *Ack) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[9]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -880,7 +934,7 @@ func (x *Ack) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Ack.ProtoReflect.Descriptor instead.
 func (*Ack) Descriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{9}
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Ack) GetPosition() string {
@@ -900,7 +954,7 @@ type Report struct {
 	SupportsExport bool                   `protobuf:"varint,5,opt,name=supports_export,json=supportsExport,proto3" json:"supports_export,omitempty"`
 	ExportFormats  []string               `protobuf:"bytes,6,rep,name=export_formats,json=exportFormats,proto3" json:"export_formats,omitempty"` // default ["csv","json"]; e.g. add "ndjson"
 	// Parameter schema for this report, which the host publishes on its API and
-	// validates required keys against before Generate. Tunable defaults declared
+	// validates required keys against before the call. Tunable defaults declared
 	// here feed the host's default resolution: per-request value, then
 	// operator-configured default, then the plugin's own default.
 	Params        []*ParamField `protobuf:"bytes,7,rep,name=params,proto3" json:"params,omitempty"`
@@ -910,7 +964,7 @@ type Report struct {
 
 func (x *Report) Reset() {
 	*x = Report{}
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[10]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -922,7 +976,7 @@ func (x *Report) String() string {
 func (*Report) ProtoMessage() {}
 
 func (x *Report) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[10]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -935,7 +989,7 @@ func (x *Report) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Report.ProtoReflect.Descriptor instead.
 func (*Report) Descriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{10}
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Report) GetName() string {
@@ -1002,14 +1056,16 @@ type ParamField struct {
 	// type.
 	Default *structpb.Value `protobuf:"bytes,5,opt,name=default,proto3" json:"default,omitempty"`
 	// For enumerated params (e.g. bin_size in {"15min","hour","day"}).
-	EnumValues    []string `protobuf:"bytes,6,rep,name=enum_values,json=enumValues,proto3" json:"enum_values,omitempty"`
+	EnumValues []string `protobuf:"bytes,6,rep,name=enum_values,json=enumValues,proto3" json:"enum_values,omitempty"`
+	// True when the value is a JSON array of `type` rather than one value.
+	List          bool `protobuf:"varint,7,opt,name=list,proto3" json:"list,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ParamField) Reset() {
 	*x = ParamField{}
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[11]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1021,7 +1077,7 @@ func (x *ParamField) String() string {
 func (*ParamField) ProtoMessage() {}
 
 func (x *ParamField) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[11]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1034,7 +1090,7 @@ func (x *ParamField) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ParamField.ProtoReflect.Descriptor instead.
 func (*ParamField) Descriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{11}
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ParamField) GetName() string {
@@ -1079,19 +1135,91 @@ func (x *ParamField) GetEnumValues() []string {
 	return nil
 }
 
+func (x *ParamField) GetList() bool {
+	if x != nil {
+		return x.List
+	}
+	return false
+}
+
+// GenerateCall asks the plugin to run one report.
+type GenerateCall struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Chosen by the host; unique among the stream's calls in flight. Every reply
+	// to this call carries it.
+	CallId  string           `protobuf:"bytes,1,opt,name=call_id,json=callId,proto3" json:"call_id,omitempty"`
+	Request *GenerateRequest `protobuf:"bytes,2,opt,name=request,proto3" json:"request,omitempty"`
+	// IANA time zone of each signal named by a PARAM_TYPE_SIGNAL_ID param, so the
+	// plugin aligns bins to the signal's local time. A signal with no zone of its
+	// own gets the agency's.
+	SignalTimezones map[string]string `protobuf:"bytes,3,rep,name=signal_timezones,json=signalTimezones,proto3" json:"signal_timezones,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *GenerateCall) Reset() {
+	*x = GenerateCall{}
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GenerateCall) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GenerateCall) ProtoMessage() {}
+
+func (x *GenerateCall) ProtoReflect() protoreflect.Message {
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GenerateCall.ProtoReflect.Descriptor instead.
+func (*GenerateCall) Descriptor() ([]byte, []int) {
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *GenerateCall) GetCallId() string {
+	if x != nil {
+		return x.CallId
+	}
+	return ""
+}
+
+func (x *GenerateCall) GetRequest() *GenerateRequest {
+	if x != nil {
+		return x.Request
+	}
+	return nil
+}
+
+func (x *GenerateCall) GetSignalTimezones() map[string]string {
+	if x != nil {
+		return x.SignalTimezones
+	}
+	return nil
+}
+
 type GenerateRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The report to run: a Report.name from this plugin's Describe.
+	// The report to run: a Report.name from this plugin's Hello.
 	Report string `protobuf:"bytes,1,opt,name=report,proto3" json:"report,omitempty"`
 	// Validated params as a JSON-shaped struct. The host has already checked
 	// required keys against Report.params; the plugin decodes this into its own
 	// typed representation and runs full validation.
 	Params *structpb.Struct `protobuf:"bytes,2,opt,name=params,proto3" json:"params,omitempty"`
-	// Requested export format, when this Generate serves an export or a
-	// scheduled run that produces a document ("csv" | "json" | "ndjson").
-	// Empty => an interactive run. The host does the serialization from the
-	// view-model + Arrow rows; this only lets a plugin reject a format it does
-	// not support.
+	// Requested export format, when this call serves an export or a scheduled run
+	// that produces a document ("csv" | "json" | "ndjson"). Empty => an
+	// interactive run. The host does the serialization from the view-model +
+	// Arrow rows; this only lets a plugin reject a format it does not support.
 	ExportFormat  string `protobuf:"bytes,3,opt,name=export_format,json=exportFormat,proto3" json:"export_format,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1099,7 +1227,7 @@ type GenerateRequest struct {
 
 func (x *GenerateRequest) Reset() {
 	*x = GenerateRequest{}
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[12]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1111,7 +1239,7 @@ func (x *GenerateRequest) String() string {
 func (*GenerateRequest) ProtoMessage() {}
 
 func (x *GenerateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[12]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1124,7 +1252,7 @@ func (x *GenerateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GenerateRequest.ProtoReflect.Descriptor instead.
 func (*GenerateRequest) Descriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{12}
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *GenerateRequest) GetReport() string {
@@ -1148,37 +1276,86 @@ func (x *GenerateRequest) GetExportFormat() string {
 	return ""
 }
 
-// GenerateResponse is one item in the output stream: exactly one ViewModel
-// first, then zero or more Arrow record batches of rows. A small result (a
-// dashboard tile, summary KPIs) emits only the ViewModel.
-//
-// The header carries only what a host needs to render a table ({columns,
-// empty, status}); it may be enriched additively later (ADR-0019).
-type GenerateResponse struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Types that are valid to be assigned to Payload:
-	//
-	//	*GenerateResponse_ViewModel
-	//	*GenerateResponse_RowsArrowIpc
-	Payload       isGenerateResponse_Payload `protobuf_oneof:"payload"`
+// CancelGenerate tells the plugin to stop a call. The plugin sends the call's
+// GenerateEnd with any code.
+type CancelGenerate struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CallId        string                 `protobuf:"bytes,1,opt,name=call_id,json=callId,proto3" json:"call_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *GenerateResponse) Reset() {
-	*x = GenerateResponse{}
+func (x *CancelGenerate) Reset() {
+	*x = CancelGenerate{}
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelGenerate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelGenerate) ProtoMessage() {}
+
+func (x *CancelGenerate) ProtoReflect() protoreflect.Message {
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelGenerate.ProtoReflect.Descriptor instead.
+func (*CancelGenerate) Descriptor() ([]byte, []int) {
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *CancelGenerate) GetCallId() string {
+	if x != nil {
+		return x.CallId
+	}
+	return ""
+}
+
+// GenerateReply is one item of the reply to a call: exactly one ViewModel first,
+// then zero or more Arrow record batches of rows, then exactly one GenerateEnd. A
+// small result (a dashboard tile, summary KPIs) sends only the ViewModel and the
+// end.
+//
+// The header carries only what a host needs to render a table ({columns,
+// empty, status}); it may be enriched additively later (ADR-0019).
+type GenerateReply struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	CallId string                 `protobuf:"bytes,1,opt,name=call_id,json=callId,proto3" json:"call_id,omitempty"`
+	// Types that are valid to be assigned to Payload:
+	//
+	//	*GenerateReply_ViewModel
+	//	*GenerateReply_RowsArrowIpc
+	//	*GenerateReply_End
+	Payload       isGenerateReply_Payload `protobuf_oneof:"payload"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GenerateReply) Reset() {
+	*x = GenerateReply{}
 	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *GenerateResponse) String() string {
+func (x *GenerateReply) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*GenerateResponse) ProtoMessage() {}
+func (*GenerateReply) ProtoMessage() {}
 
-func (x *GenerateResponse) ProtoReflect() protoreflect.Message {
+func (x *GenerateReply) ProtoReflect() protoreflect.Message {
 	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -1190,55 +1367,133 @@ func (x *GenerateResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use GenerateResponse.ProtoReflect.Descriptor instead.
-func (*GenerateResponse) Descriptor() ([]byte, []int) {
+// Deprecated: Use GenerateReply.ProtoReflect.Descriptor instead.
+func (*GenerateReply) Descriptor() ([]byte, []int) {
 	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{13}
 }
 
-func (x *GenerateResponse) GetPayload() isGenerateResponse_Payload {
+func (x *GenerateReply) GetCallId() string {
+	if x != nil {
+		return x.CallId
+	}
+	return ""
+}
+
+func (x *GenerateReply) GetPayload() isGenerateReply_Payload {
 	if x != nil {
 		return x.Payload
 	}
 	return nil
 }
 
-func (x *GenerateResponse) GetViewModel() *ViewModel {
+func (x *GenerateReply) GetViewModel() *ViewModel {
 	if x != nil {
-		if x, ok := x.Payload.(*GenerateResponse_ViewModel); ok {
+		if x, ok := x.Payload.(*GenerateReply_ViewModel); ok {
 			return x.ViewModel
 		}
 	}
 	return nil
 }
 
-func (x *GenerateResponse) GetRowsArrowIpc() []byte {
+func (x *GenerateReply) GetRowsArrowIpc() []byte {
 	if x != nil {
-		if x, ok := x.Payload.(*GenerateResponse_RowsArrowIpc); ok {
+		if x, ok := x.Payload.(*GenerateReply_RowsArrowIpc); ok {
 			return x.RowsArrowIpc
 		}
 	}
 	return nil
 }
 
-type isGenerateResponse_Payload interface {
-	isGenerateResponse_Payload()
+func (x *GenerateReply) GetEnd() *GenerateEnd {
+	if x != nil {
+		if x, ok := x.Payload.(*GenerateReply_End); ok {
+			return x.End
+		}
+	}
+	return nil
 }
 
-type GenerateResponse_ViewModel struct {
+type isGenerateReply_Payload interface {
+	isGenerateReply_Payload()
+}
+
+type GenerateReply_ViewModel struct {
 	// The structured result header, sent exactly once, first.
-	ViewModel *ViewModel `protobuf:"bytes,1,opt,name=view_model,json=viewModel,proto3,oneof"`
+	ViewModel *ViewModel `protobuf:"bytes,2,opt,name=view_model,json=viewModel,proto3,oneof"`
 }
 
-type GenerateResponse_RowsArrowIpc struct {
+type GenerateReply_RowsArrowIpc struct {
 	// One Apache Arrow record batch of result rows. The Arrow schema matches
-	// ViewModel.columns. Sent zero or more times after the ViewModel. Each
-	// batch stays well under the gRPC cap.
-	RowsArrowIpc []byte `protobuf:"bytes,2,opt,name=rows_arrow_ipc,json=rowsArrowIpc,proto3,oneof"`
+	// ViewModel.columns. Each batch stays well under the gRPC cap.
+	RowsArrowIpc []byte `protobuf:"bytes,3,opt,name=rows_arrow_ipc,json=rowsArrowIpc,proto3,oneof"`
 }
 
-func (*GenerateResponse_ViewModel) isGenerateResponse_Payload() {}
+type GenerateReply_End struct {
+	// The end of the call, sent exactly once, last.
+	End *GenerateEnd `protobuf:"bytes,4,opt,name=end,proto3,oneof"`
+}
 
-func (*GenerateResponse_RowsArrowIpc) isGenerateResponse_Payload() {}
+func (*GenerateReply_ViewModel) isGenerateReply_Payload() {}
+
+func (*GenerateReply_RowsArrowIpc) isGenerateReply_Payload() {}
+
+func (*GenerateReply_End) isGenerateReply_Payload() {}
+
+// GenerateEnd closes a call. code is a gRPC status code number: 0 OK, 3
+// INVALID_ARGUMENT (bad params), 5 NOT_FOUND (unknown report), 13 INTERNAL, 14
+// UNAVAILABLE.
+type GenerateEnd struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Code  uint32                 `protobuf:"varint,1,opt,name=code,proto3" json:"code,omitempty"`
+	// Human-readable detail; empty on success.
+	Message       string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GenerateEnd) Reset() {
+	*x = GenerateEnd{}
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GenerateEnd) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GenerateEnd) ProtoMessage() {}
+
+func (x *GenerateEnd) ProtoReflect() protoreflect.Message {
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GenerateEnd.ProtoReflect.Descriptor instead.
+func (*GenerateEnd) Descriptor() ([]byte, []int) {
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *GenerateEnd) GetCode() uint32 {
+	if x != nil {
+		return x.Code
+	}
+	return 0
+}
+
+func (x *GenerateEnd) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
 
 // ViewModel is the structured, host-renderable header of a report's result -
 // never a host-native table object on the wire.
@@ -1262,7 +1517,7 @@ type ViewModel struct {
 
 func (x *ViewModel) Reset() {
 	*x = ViewModel{}
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[14]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1274,7 +1529,7 @@ func (x *ViewModel) String() string {
 func (*ViewModel) ProtoMessage() {}
 
 func (x *ViewModel) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[14]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1287,7 +1542,7 @@ func (x *ViewModel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ViewModel.ProtoReflect.Descriptor instead.
 func (*ViewModel) Descriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{14}
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ViewModel) GetColumns() []string {
@@ -1315,36 +1570,44 @@ var File_tsigma_metric_v1_metric_proto protoreflect.FileDescriptor
 
 const file_tsigma_metric_v1_metric_proto_rawDesc = "" +
 	"\n" +
-	"\x1dtsigma/metric/v1/metric.proto\x12\x10tsigma.metric.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x11\n" +
-	"\x0fDescribeRequest\"\x99\x02\n" +
-	"\x10DescribeResponse\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
+	"\x1dtsigma/metric/v1/metric.proto\x12\x10tsigma.metric.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf5\x01\n" +
+	"\x0eConnectRequest\x12/\n" +
+	"\x05hello\x18\x01 \x01(\v2\x17.tsigma.metric.v1.HelloH\x00R\x05hello\x12)\n" +
+	"\x03ack\x18\x02 \x01(\v2\x15.tsigma.metric.v1.AckH\x00R\x03ack\x12H\n" +
+	"\x0egenerate_reply\x18\x03 \x01(\v2\x1f.tsigma.metric.v1.GenerateReplyH\x00R\rgenerateReply\x122\n" +
+	"\x06health\x18\x04 \x01(\v2\x18.tsigma.metric.v1.HealthH\x00R\x06healthB\t\n" +
+	"\apayload\"\x9b\x02\n" +
+	"\x0fConnectResponse\x12/\n" +
+	"\x05start\x18\x01 \x01(\v2\x17.tsigma.metric.v1.StartH\x00R\x05start\x128\n" +
+	"\x05batch\x18\x02 \x01(\v2 .tsigma.metric.v1.CommittedBatchH\x00R\x05batch\x12E\n" +
+	"\rgenerate_call\x18\x03 \x01(\v2\x1e.tsigma.metric.v1.GenerateCallH\x00R\fgenerateCall\x12K\n" +
+	"\x0fcancel_generate\x18\x04 \x01(\v2 .tsigma.metric.v1.CancelGenerateH\x00R\x0ecancelGenerateB\t\n" +
+	"\apayload\"\x84\x02\n" +
+	"\x05Hello\x12\x1b\n" +
+	"\tplugin_id\x18\x01 \x01(\tR\bpluginId\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x18\n" +
 	"\aversion\x18\x03 \x01(\tR\aversion\x125\n" +
 	"\x06scopes\x18\x04 \x03(\x0e2\x1d.tsigma.metric.v1.DeviceScopeR\x06scopes\x127\n" +
-	"\x06events\x18\x06 \x03(\v2\x1f.tsigma.metric.v1.EventSelectorR\x06events\x122\n" +
-	"\areports\x18\a \x03(\v2\x18.tsigma.metric.v1.ReportR\areportsJ\x04\b\x05\x10\x06R\vevent_codes\";\n" +
+	"\x06events\x18\x05 \x03(\v2\x1f.tsigma.metric.v1.EventSelectorR\x06events\x122\n" +
+	"\areports\x18\x06 \x03(\v2\x18.tsigma.metric.v1.ReportR\areports\";\n" +
 	"\rEventSelector\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\rR\x04code\x12\x16\n" +
-	"\x06params\x18\x02 \x03(\rR\x06params\"\x14\n" +
-	"\x12HealthCheckRequest\"G\n" +
-	"\x13HealthCheckResponse\x12\x18\n" +
+	"\x06params\x18\x02 \x03(\rR\x06params\":\n" +
+	"\x06Health\x12\x18\n" +
 	"\ahealthy\x18\x01 \x01(\bR\ahealthy\x12\x16\n" +
-	"\x06detail\x18\x02 \x01(\tR\x06detail\"\x86\x01\n" +
-	"\x0eConsumeRequest\x12/\n" +
-	"\x05start\x18\x01 \x01(\v2\x17.tsigma.metric.v1.StartH\x00R\x05start\x128\n" +
-	"\x05batch\x18\x02 \x01(\v2 .tsigma.metric.v1.CommittedBatchH\x00R\x05batchB\t\n" +
-	"\apayload\"*\n" +
+	"\x06detail\x18\x02 \x01(\tR\x06detail\"*\n" +
 	"\x05Start\x12!\n" +
-	"\fresume_after\x18\x01 \x01(\tR\vresumeAfter\"\xab\x01\n" +
+	"\fresume_after\x18\x01 \x01(\tR\vresumeAfter\"\xe5\x02\n" +
 	"\x0eCommittedBatch\x12\x1a\n" +
 	"\bposition\x18\x01 \x01(\tR\bposition\x12=\n" +
 	"\fcommitted_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\vcommittedAt\x12(\n" +
 	"\x10events_arrow_ipc\x18\x03 \x01(\fR\x0eeventsArrowIpc\x12\x14\n" +
-	"\x05final\x18\x04 \x01(\bR\x05final\"G\n" +
-	"\x0fConsumeResponse\x12)\n" +
-	"\x03ack\x18\x01 \x01(\v2\x15.tsigma.metric.v1.AckH\x00R\x03ackB\t\n" +
-	"\apayload\"!\n" +
+	"\x05final\x18\x04 \x01(\bR\x05final\x12`\n" +
+	"\x10signal_timezones\x18\x05 \x03(\v25.tsigma.metric.v1.CommittedBatch.SignalTimezonesEntryR\x0fsignalTimezones\x12\x12\n" +
+	"\x04part\x18\x06 \x01(\rR\x04part\x1aB\n" +
+	"\x14SignalTimezonesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"!\n" +
 	"\x03Ack\x12\x1a\n" +
 	"\bposition\x18\x01 \x01(\tR\bposition\"\xca\x02\n" +
 	"\x06Report\x12\x12\n" +
@@ -1354,7 +1617,7 @@ const file_tsigma_metric_v1_metric_proto_rawDesc = "" +
 	"\x0eestimated_time\x18\x04 \x01(\x0e2\x1f.tsigma.metric.v1.EstimatedTimeR\restimatedTime\x12'\n" +
 	"\x0fsupports_export\x18\x05 \x01(\bR\x0esupportsExport\x12%\n" +
 	"\x0eexport_formats\x18\x06 \x03(\tR\rexportFormats\x124\n" +
-	"\x06params\x18\a \x03(\v2\x1c.tsigma.metric.v1.ParamFieldR\x06params\"\xe2\x01\n" +
+	"\x06params\x18\a \x03(\v2\x1c.tsigma.metric.v1.ParamFieldR\x06params\"\xf6\x01\n" +
 	"\n" +
 	"ParamField\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12/\n" +
@@ -1363,16 +1626,31 @@ const file_tsigma_metric_v1_metric_proto_rawDesc = "" +
 	"\vdescription\x18\x04 \x01(\tR\vdescription\x120\n" +
 	"\adefault\x18\x05 \x01(\v2\x16.google.protobuf.ValueR\adefault\x12\x1f\n" +
 	"\venum_values\x18\x06 \x03(\tR\n" +
-	"enumValues\"\x7f\n" +
+	"enumValues\x12\x12\n" +
+	"\x04list\x18\a \x01(\bR\x04list\"\x88\x02\n" +
+	"\fGenerateCall\x12\x17\n" +
+	"\acall_id\x18\x01 \x01(\tR\x06callId\x12;\n" +
+	"\arequest\x18\x02 \x01(\v2!.tsigma.metric.v1.GenerateRequestR\arequest\x12^\n" +
+	"\x10signal_timezones\x18\x03 \x03(\v23.tsigma.metric.v1.GenerateCall.SignalTimezonesEntryR\x0fsignalTimezones\x1aB\n" +
+	"\x14SignalTimezonesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x7f\n" +
 	"\x0fGenerateRequest\x12\x16\n" +
 	"\x06report\x18\x01 \x01(\tR\x06report\x12/\n" +
 	"\x06params\x18\x02 \x01(\v2\x17.google.protobuf.StructR\x06params\x12#\n" +
-	"\rexport_format\x18\x03 \x01(\tR\fexportFormat\"\x83\x01\n" +
-	"\x10GenerateResponse\x12<\n" +
+	"\rexport_format\x18\x03 \x01(\tR\fexportFormat\")\n" +
+	"\x0eCancelGenerate\x12\x17\n" +
+	"\acall_id\x18\x01 \x01(\tR\x06callId\"\xcc\x01\n" +
+	"\rGenerateReply\x12\x17\n" +
+	"\acall_id\x18\x01 \x01(\tR\x06callId\x12<\n" +
 	"\n" +
-	"view_model\x18\x01 \x01(\v2\x1b.tsigma.metric.v1.ViewModelH\x00R\tviewModel\x12&\n" +
-	"\x0erows_arrow_ipc\x18\x02 \x01(\fH\x00R\frowsArrowIpcB\t\n" +
-	"\apayload\"o\n" +
+	"view_model\x18\x02 \x01(\v2\x1b.tsigma.metric.v1.ViewModelH\x00R\tviewModel\x12&\n" +
+	"\x0erows_arrow_ipc\x18\x03 \x01(\fH\x00R\frowsArrowIpc\x121\n" +
+	"\x03end\x18\x04 \x01(\v2\x1d.tsigma.metric.v1.GenerateEndH\x00R\x03endB\t\n" +
+	"\apayload\";\n" +
+	"\vGenerateEnd\x12\x12\n" +
+	"\x04code\x18\x01 \x01(\rR\x04code\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"o\n" +
 	"\tViewModel\x12\x18\n" +
 	"\acolumns\x18\x01 \x03(\tR\acolumns\x12\x14\n" +
 	"\x05empty\x18\x02 \x01(\bR\x05empty\x122\n" +
@@ -1390,19 +1668,17 @@ const file_tsigma_metric_v1_metric_proto_rawDesc = "" +
 	"\x1aESTIMATED_TIME_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13ESTIMATED_TIME_FAST\x10\x01\x12\x19\n" +
 	"\x15ESTIMATED_TIME_MEDIUM\x10\x02\x12\x17\n" +
-	"\x13ESTIMATED_TIME_SLOW\x10\x03*\x96\x01\n" +
+	"\x13ESTIMATED_TIME_SLOW\x10\x03*\xb0\x01\n" +
 	"\tParamType\x12\x1a\n" +
 	"\x16PARAM_TYPE_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11PARAM_TYPE_STRING\x10\x01\x12\x12\n" +
 	"\x0ePARAM_TYPE_INT\x10\x02\x12\x14\n" +
 	"\x10PARAM_TYPE_FLOAT\x10\x03\x12\x13\n" +
 	"\x0fPARAM_TYPE_BOOL\x10\x04\x12\x17\n" +
-	"\x13PARAM_TYPE_DATETIME\x10\x052\xe7\x02\n" +
-	"\rMetricService\x12Q\n" +
-	"\bDescribe\x12!.tsigma.metric.v1.DescribeRequest\x1a\".tsigma.metric.v1.DescribeResponse\x12Z\n" +
-	"\vHealthCheck\x12$.tsigma.metric.v1.HealthCheckRequest\x1a%.tsigma.metric.v1.HealthCheckResponse\x12R\n" +
-	"\aConsume\x12 .tsigma.metric.v1.ConsumeRequest\x1a!.tsigma.metric.v1.ConsumeResponse(\x010\x01\x12S\n" +
-	"\bGenerate\x12!.tsigma.metric.v1.GenerateRequest\x1a\".tsigma.metric.v1.GenerateResponse0\x01BPZNgithub.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/metric/v1;metricv1b\x06proto3"
+	"\x13PARAM_TYPE_DATETIME\x10\x05\x12\x18\n" +
+	"\x14PARAM_TYPE_SIGNAL_ID\x10\x062g\n" +
+	"\x11MetricHostService\x12R\n" +
+	"\aConnect\x12 .tsigma.metric.v1.ConnectRequest\x1a!.tsigma.metric.v1.ConnectResponse(\x010\x01BPZNgithub.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/metric/v1;metricv1b\x06proto3"
 
 var (
 	file_tsigma_metric_v1_metric_proto_rawDescOnce sync.Once
@@ -1417,59 +1693,65 @@ func file_tsigma_metric_v1_metric_proto_rawDescGZIP() []byte {
 }
 
 var file_tsigma_metric_v1_metric_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_tsigma_metric_v1_metric_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_tsigma_metric_v1_metric_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_tsigma_metric_v1_metric_proto_goTypes = []any{
 	(DeviceScope)(0),              // 0: tsigma.metric.v1.DeviceScope
 	(ReportCategory)(0),           // 1: tsigma.metric.v1.ReportCategory
 	(EstimatedTime)(0),            // 2: tsigma.metric.v1.EstimatedTime
 	(ParamType)(0),                // 3: tsigma.metric.v1.ParamType
-	(*DescribeRequest)(nil),       // 4: tsigma.metric.v1.DescribeRequest
-	(*DescribeResponse)(nil),      // 5: tsigma.metric.v1.DescribeResponse
-	(*EventSelector)(nil),         // 6: tsigma.metric.v1.EventSelector
-	(*HealthCheckRequest)(nil),    // 7: tsigma.metric.v1.HealthCheckRequest
-	(*HealthCheckResponse)(nil),   // 8: tsigma.metric.v1.HealthCheckResponse
-	(*ConsumeRequest)(nil),        // 9: tsigma.metric.v1.ConsumeRequest
-	(*Start)(nil),                 // 10: tsigma.metric.v1.Start
-	(*CommittedBatch)(nil),        // 11: tsigma.metric.v1.CommittedBatch
-	(*ConsumeResponse)(nil),       // 12: tsigma.metric.v1.ConsumeResponse
-	(*Ack)(nil),                   // 13: tsigma.metric.v1.Ack
-	(*Report)(nil),                // 14: tsigma.metric.v1.Report
-	(*ParamField)(nil),            // 15: tsigma.metric.v1.ParamField
-	(*GenerateRequest)(nil),       // 16: tsigma.metric.v1.GenerateRequest
-	(*GenerateResponse)(nil),      // 17: tsigma.metric.v1.GenerateResponse
-	(*ViewModel)(nil),             // 18: tsigma.metric.v1.ViewModel
-	(*timestamppb.Timestamp)(nil), // 19: google.protobuf.Timestamp
-	(*structpb.Value)(nil),        // 20: google.protobuf.Value
-	(*structpb.Struct)(nil),       // 21: google.protobuf.Struct
+	(*ConnectRequest)(nil),        // 4: tsigma.metric.v1.ConnectRequest
+	(*ConnectResponse)(nil),       // 5: tsigma.metric.v1.ConnectResponse
+	(*Hello)(nil),                 // 6: tsigma.metric.v1.Hello
+	(*EventSelector)(nil),         // 7: tsigma.metric.v1.EventSelector
+	(*Health)(nil),                // 8: tsigma.metric.v1.Health
+	(*Start)(nil),                 // 9: tsigma.metric.v1.Start
+	(*CommittedBatch)(nil),        // 10: tsigma.metric.v1.CommittedBatch
+	(*Ack)(nil),                   // 11: tsigma.metric.v1.Ack
+	(*Report)(nil),                // 12: tsigma.metric.v1.Report
+	(*ParamField)(nil),            // 13: tsigma.metric.v1.ParamField
+	(*GenerateCall)(nil),          // 14: tsigma.metric.v1.GenerateCall
+	(*GenerateRequest)(nil),       // 15: tsigma.metric.v1.GenerateRequest
+	(*CancelGenerate)(nil),        // 16: tsigma.metric.v1.CancelGenerate
+	(*GenerateReply)(nil),         // 17: tsigma.metric.v1.GenerateReply
+	(*GenerateEnd)(nil),           // 18: tsigma.metric.v1.GenerateEnd
+	(*ViewModel)(nil),             // 19: tsigma.metric.v1.ViewModel
+	nil,                           // 20: tsigma.metric.v1.CommittedBatch.SignalTimezonesEntry
+	nil,                           // 21: tsigma.metric.v1.GenerateCall.SignalTimezonesEntry
+	(*timestamppb.Timestamp)(nil), // 22: google.protobuf.Timestamp
+	(*structpb.Value)(nil),        // 23: google.protobuf.Value
+	(*structpb.Struct)(nil),       // 24: google.protobuf.Struct
 }
 var file_tsigma_metric_v1_metric_proto_depIdxs = []int32{
-	0,  // 0: tsigma.metric.v1.DescribeResponse.scopes:type_name -> tsigma.metric.v1.DeviceScope
-	6,  // 1: tsigma.metric.v1.DescribeResponse.events:type_name -> tsigma.metric.v1.EventSelector
-	14, // 2: tsigma.metric.v1.DescribeResponse.reports:type_name -> tsigma.metric.v1.Report
-	10, // 3: tsigma.metric.v1.ConsumeRequest.start:type_name -> tsigma.metric.v1.Start
-	11, // 4: tsigma.metric.v1.ConsumeRequest.batch:type_name -> tsigma.metric.v1.CommittedBatch
-	19, // 5: tsigma.metric.v1.CommittedBatch.committed_at:type_name -> google.protobuf.Timestamp
-	13, // 6: tsigma.metric.v1.ConsumeResponse.ack:type_name -> tsigma.metric.v1.Ack
-	1,  // 7: tsigma.metric.v1.Report.category:type_name -> tsigma.metric.v1.ReportCategory
-	2,  // 8: tsigma.metric.v1.Report.estimated_time:type_name -> tsigma.metric.v1.EstimatedTime
-	15, // 9: tsigma.metric.v1.Report.params:type_name -> tsigma.metric.v1.ParamField
-	3,  // 10: tsigma.metric.v1.ParamField.type:type_name -> tsigma.metric.v1.ParamType
-	20, // 11: tsigma.metric.v1.ParamField.default:type_name -> google.protobuf.Value
-	21, // 12: tsigma.metric.v1.GenerateRequest.params:type_name -> google.protobuf.Struct
-	18, // 13: tsigma.metric.v1.GenerateResponse.view_model:type_name -> tsigma.metric.v1.ViewModel
-	4,  // 14: tsigma.metric.v1.MetricService.Describe:input_type -> tsigma.metric.v1.DescribeRequest
-	7,  // 15: tsigma.metric.v1.MetricService.HealthCheck:input_type -> tsigma.metric.v1.HealthCheckRequest
-	9,  // 16: tsigma.metric.v1.MetricService.Consume:input_type -> tsigma.metric.v1.ConsumeRequest
-	16, // 17: tsigma.metric.v1.MetricService.Generate:input_type -> tsigma.metric.v1.GenerateRequest
-	5,  // 18: tsigma.metric.v1.MetricService.Describe:output_type -> tsigma.metric.v1.DescribeResponse
-	8,  // 19: tsigma.metric.v1.MetricService.HealthCheck:output_type -> tsigma.metric.v1.HealthCheckResponse
-	12, // 20: tsigma.metric.v1.MetricService.Consume:output_type -> tsigma.metric.v1.ConsumeResponse
-	17, // 21: tsigma.metric.v1.MetricService.Generate:output_type -> tsigma.metric.v1.GenerateResponse
-	18, // [18:22] is the sub-list for method output_type
-	14, // [14:18] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	6,  // 0: tsigma.metric.v1.ConnectRequest.hello:type_name -> tsigma.metric.v1.Hello
+	11, // 1: tsigma.metric.v1.ConnectRequest.ack:type_name -> tsigma.metric.v1.Ack
+	17, // 2: tsigma.metric.v1.ConnectRequest.generate_reply:type_name -> tsigma.metric.v1.GenerateReply
+	8,  // 3: tsigma.metric.v1.ConnectRequest.health:type_name -> tsigma.metric.v1.Health
+	9,  // 4: tsigma.metric.v1.ConnectResponse.start:type_name -> tsigma.metric.v1.Start
+	10, // 5: tsigma.metric.v1.ConnectResponse.batch:type_name -> tsigma.metric.v1.CommittedBatch
+	14, // 6: tsigma.metric.v1.ConnectResponse.generate_call:type_name -> tsigma.metric.v1.GenerateCall
+	16, // 7: tsigma.metric.v1.ConnectResponse.cancel_generate:type_name -> tsigma.metric.v1.CancelGenerate
+	0,  // 8: tsigma.metric.v1.Hello.scopes:type_name -> tsigma.metric.v1.DeviceScope
+	7,  // 9: tsigma.metric.v1.Hello.events:type_name -> tsigma.metric.v1.EventSelector
+	12, // 10: tsigma.metric.v1.Hello.reports:type_name -> tsigma.metric.v1.Report
+	22, // 11: tsigma.metric.v1.CommittedBatch.committed_at:type_name -> google.protobuf.Timestamp
+	20, // 12: tsigma.metric.v1.CommittedBatch.signal_timezones:type_name -> tsigma.metric.v1.CommittedBatch.SignalTimezonesEntry
+	1,  // 13: tsigma.metric.v1.Report.category:type_name -> tsigma.metric.v1.ReportCategory
+	2,  // 14: tsigma.metric.v1.Report.estimated_time:type_name -> tsigma.metric.v1.EstimatedTime
+	13, // 15: tsigma.metric.v1.Report.params:type_name -> tsigma.metric.v1.ParamField
+	3,  // 16: tsigma.metric.v1.ParamField.type:type_name -> tsigma.metric.v1.ParamType
+	23, // 17: tsigma.metric.v1.ParamField.default:type_name -> google.protobuf.Value
+	15, // 18: tsigma.metric.v1.GenerateCall.request:type_name -> tsigma.metric.v1.GenerateRequest
+	21, // 19: tsigma.metric.v1.GenerateCall.signal_timezones:type_name -> tsigma.metric.v1.GenerateCall.SignalTimezonesEntry
+	24, // 20: tsigma.metric.v1.GenerateRequest.params:type_name -> google.protobuf.Struct
+	19, // 21: tsigma.metric.v1.GenerateReply.view_model:type_name -> tsigma.metric.v1.ViewModel
+	18, // 22: tsigma.metric.v1.GenerateReply.end:type_name -> tsigma.metric.v1.GenerateEnd
+	4,  // 23: tsigma.metric.v1.MetricHostService.Connect:input_type -> tsigma.metric.v1.ConnectRequest
+	5,  // 24: tsigma.metric.v1.MetricHostService.Connect:output_type -> tsigma.metric.v1.ConnectResponse
+	24, // [24:25] is the sub-list for method output_type
+	23, // [23:24] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_tsigma_metric_v1_metric_proto_init() }
@@ -1477,16 +1759,22 @@ func file_tsigma_metric_v1_metric_proto_init() {
 	if File_tsigma_metric_v1_metric_proto != nil {
 		return
 	}
-	file_tsigma_metric_v1_metric_proto_msgTypes[5].OneofWrappers = []any{
-		(*ConsumeRequest_Start)(nil),
-		(*ConsumeRequest_Batch)(nil),
+	file_tsigma_metric_v1_metric_proto_msgTypes[0].OneofWrappers = []any{
+		(*ConnectRequest_Hello)(nil),
+		(*ConnectRequest_Ack)(nil),
+		(*ConnectRequest_GenerateReply)(nil),
+		(*ConnectRequest_Health)(nil),
 	}
-	file_tsigma_metric_v1_metric_proto_msgTypes[8].OneofWrappers = []any{
-		(*ConsumeResponse_Ack)(nil),
+	file_tsigma_metric_v1_metric_proto_msgTypes[1].OneofWrappers = []any{
+		(*ConnectResponse_Start)(nil),
+		(*ConnectResponse_Batch)(nil),
+		(*ConnectResponse_GenerateCall)(nil),
+		(*ConnectResponse_CancelGenerate)(nil),
 	}
 	file_tsigma_metric_v1_metric_proto_msgTypes[13].OneofWrappers = []any{
-		(*GenerateResponse_ViewModel)(nil),
-		(*GenerateResponse_RowsArrowIpc)(nil),
+		(*GenerateReply_ViewModel)(nil),
+		(*GenerateReply_RowsArrowIpc)(nil),
+		(*GenerateReply_End)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -1494,7 +1782,7 @@ func file_tsigma_metric_v1_metric_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_tsigma_metric_v1_metric_proto_rawDesc), len(file_tsigma_metric_v1_metric_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   15,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

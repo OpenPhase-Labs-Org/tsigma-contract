@@ -13,7 +13,7 @@ needed to render that table.
 ## Decision
 
 **Minimal for now.** `ViewModel = {columns, empty, preferred_http_status}` in
-`tsigma.metric.v1`, returned by `MetricService.Generate`; tabular rows stream as Arrow
+`tsigma.metric.v1`, returned in a `GenerateReply`; tabular rows stream as Arrow
 batches. No report-specific structured fields (chart axes, series descriptors,
 summary-stat blocks). The view-model may be **enriched additively later** if a host UI
 requires more.
