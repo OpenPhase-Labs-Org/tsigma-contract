@@ -77,6 +77,7 @@ whose `Hello.scopes` lists `SENSOR` receives such batches. One row per reading:
 | `mph` | uint32 | As observed; never derived from `kph`. |
 | `kph` | uint32 | As observed; never derived from `mph`. |
 | `time_flag` | nullable utf8 | Set when the host flagged the reading's time; null otherwise. |
+| `speed_flag` | nullable utf8 | Set when the host flagged the reading's speeds; null otherwise. `out_of_range`: over 200 mph or 322 kph in either unit. `unit_mismatch`: `kph` further from `mph` x 1.609344 than whole-unit truncation of both explains (2.61 kph). Out of range wins. The speeds are never changed. |
 
 `detector_id` names a configured detector by its `Detector.identifier` (see "Signal
 configuration"), compared as exact strings: a plugin joins a reading to the detector,
