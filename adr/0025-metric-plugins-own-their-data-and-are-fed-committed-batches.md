@@ -22,10 +22,13 @@ A wire subsystem, `metric`, in `proto/tsigma/metric/v1/`.
 - **Declares what it gets.** A plugin declares in its `Hello` the events it needs:
   each as an event code, optionally narrowed to specific parameters of that code,
   such as particular detector channels. The host sends it those events and no
-  others.
+  others. Controller events and sensor speed readings are stored apart, so a
+  plugin also declares which it consumes (`DeviceScope`); it is fed speed readings
+  only when it declares `SENSOR`, and each batch holds one kind, named by its
+  `scope`.
 - **Fed committed batches.** After each commit, the host streams the committed
   events each plugin declared, as Arrow record batches (TYPES.md, "Committed
-  events"). The
+  events" and "Committed speed readings"). The
   plugin acknowledges a position once it has written what it derived from all of that
   position's parts; the host keeps each plugin's position and resumes from it, resending
   an unacknowledged position from its first part. A plugin makes its writes idempotent

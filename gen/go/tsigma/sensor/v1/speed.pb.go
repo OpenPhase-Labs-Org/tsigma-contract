@@ -118,7 +118,8 @@ type SpeedEvent struct {
 	// Milliseconds after the batch base time.
 	OffsetMs uint32 `protobuf:"varint,1,opt,name=offset_ms,json=offsetMs,proto3" json:"offset_ms,omitempty"`
 	// The sensor's identifier for the detection zone that measured the vehicle
-	// (the Wavetronix sensor tag). Matched host-side to a configured detector.
+	// (the Wavetronix sensor tag). It names the configured detector whose
+	// identifier equals it; the host stores it as observed.
 	DetectorId string `protobuf:"bytes,2,opt,name=detector_id,json=detectorId,proto3" json:"detector_id,omitempty"`
 	// Speed in miles per hour, as the sensor reported it.
 	Mph uint32 `protobuf:"varint,3,opt,name=mph,proto3" json:"mph,omitempty"`

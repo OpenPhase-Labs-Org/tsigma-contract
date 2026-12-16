@@ -46,7 +46,8 @@ message SpeedEvent {
   // Milliseconds after the batch base time.
   uint32 offset_ms = 1;
   // The sensor's identifier for the detection zone that measured the vehicle
-  // (the Wavetronix sensor tag). Matched host-side to a configured detector.
+  // (the Wavetronix sensor tag). It names the configured detector whose
+  // identifier equals it; the host stores it as observed.
   string detector_id = 2;
   // Speed in miles per hour, as the sensor reported it.
   uint32 mph = 3;

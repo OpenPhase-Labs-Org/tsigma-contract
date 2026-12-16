@@ -142,9 +142,12 @@ message Hello {
   // Version of this plugin build. Recorded with the plugin's position, so a
   // derived table can be traced to the build that wrote it.
   string version = 3;
+  // The kinds of events the plugin is fed. Empty = CONTROLLER only. A plugin is
+  // fed sensor batches only when it lists SENSOR.
   repeated DeviceScope scopes = 4;
-  // The events the plugin needs. The host sends exactly these and no others.
-  // Empty = every event.
+  // The controller events the plugin needs. The host sends exactly these and no
+  // others. Empty = every controller event. Selectors do not apply to sensor
+  // events: a SENSOR plugin is fed every speed reading.
   repeated EventSelector events = 5;
   // The reports this plugin serves. Empty = it serves none.
   repeated Report reports = 6;
@@ -182,7 +185,8 @@ message CommittedBatch {
   // When the host committed the events.
   google.protobuf.Timestamp committed_at = 2;
   // One Apache Arrow IPC stream of committed events, in the schema TYPES.md
-  // gives under "Committed events".
+  // gives for the batch's scope: "Committed events" for CONTROLLER,
+  // "Committed speed readings" for SENSOR.
   bytes events_arrow_ipc = 3;
   // True on the last message of this position.
   bool final = 4;
@@ -196,6 +200,9 @@ message CommittedBatch {
   // from fetches it again, with GetSignalConfig, when a signal's revision is not
   // the one it has.
   map<string, string> signal_config_revisions = 7;
+  // Which kind of events this position holds; every part of a position has the
+  // same scope. UNSPECIFIED = CONTROLLER.
+  DeviceScope scope = 8;
 }
 
 // Ack confirms the plugin has durably written everything it derived from the
@@ -441,4 +448,8 @@ message Detector {
   optional int32 movement_delay_sec = 12;
   google.protobuf.Timestamp date_added = 13;
   optional google.protobuf.Timestamp date_disabled = 14;
+  // The agency's identifier for the detector, as a sensor reports it. A speed
+  // reading's detector_id names the detector whose identifier equals it,
+  // exactly (TYPES.md, "Committed speed readings"). Empty when none is set.
+  string identifier = 15;
 }
