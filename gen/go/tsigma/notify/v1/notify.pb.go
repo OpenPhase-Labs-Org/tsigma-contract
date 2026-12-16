@@ -3,58 +3,48 @@
 
 // TSIGMA Contract - Notification subsystem.
 //
-// [DESIGN-CHECK: connection model. This service is written with the host
-// calling the plugin. Under PROTOCOL.md every plugin dials the host and the
-// host serves each subsystem's service (ADR-0007), so this service is still to
-// be written to that model: whether the notify plugin keeps one long-lived
-// stream or holds a stream plus ordinary calls is open. Do not pick.]
+// CONNECTION: the plugin dials the host (ADR-0007, PROTOCOL.md). The host serves
+// NotifyHostService and the plugin is its client. A plugin opens ONE long-lived
+// bidirectional stream, Connect: the plugin describes itself, the host sends it
+// notifications, and the plugin reports each delivery's result. The open stream
+// is the plugin's liveness; a plugin that is not connected receives nothing.
+//
+// IDENTITY: the call carries "authorization: Bearer <token>". The operator binds
+// each token to one plugin id. Hello.plugin_id must equal the token's id (else
+// PERMISSION_DENIED); an unknown token is UNAUTHENTICATED. One live stream per
+// plugin id: a newer Connect replaces the older one, which the host ends with
+// ABORTED.
 //
 // Trust posture: UNTRUSTED-VENDOR-OK. A notification provider is an output-only
-// sink (email, Slack, Teams, PagerDuty, ...). It receives no DB credentials and
-// uses no consume-side broker services; the host hands it a single, fully-formed,
-// already-rendered alert and the provider delivers it to an external channel.
-// The provider never reads host data, never resolves recipients from the host,
-// and never reaches back - it is the simplest of the wire subsystems.
+// sink (email, Slack, Teams, PagerDuty, ...). It receives no database
+// credentials and calls no host data services; the host hands it a single,
+// fully formed, already rendered notification and the provider delivers it to
+// an external channel. It never reads host data and never resolves recipients
+// from the host.
 //
-// Best-effort, NEVER blocks ingest (design invariant): notification is
-// fire-and-forget. The host triggers it OFF the per-request hot path (watchdog,
-// alerts, background ingest work), fans out to every active provider, and
-// CATCHES and LOGS every provider error. A Send failure is therefore
-// ADVISORY ONLY: the host
-// records it and moves on; it never fails the host operation that produced the
-// alert, and it never returns to the alert's caller. Send below returns a status
-// for the host to LOG, not to act on - a non-OK Send must never be allowed to
-// abort ingest or any other host work.
+// PROVIDER CONFIGURATION is the plugin's own: SMTP host, webhook URL, recipients
+// and their secrets are configured for the plugin process by the operator, the
+// same way a metric plugin's database credentials are. The host never holds or
+// passes them, so no secret crosses this stream.
 //
-// IMPLEMENT-SIDE ONLY. All RPCs are host -> plugin. There is NO consume-side
-// broker callback in this subsystem, by design:
-//   - The alert payload is fully self-contained: subject, message, severity,
-//     and a structured metadata block. The provider needs nothing from the host
-//     to deliver it.
-//   - Recipient/channel config (SMTP host, webhook URL, ...) is provider-owned,
-//     supplied once at Initialize from provider-scoped settings - NOT resolved
-//     per-send from a host broker service. The provider does not call back to
-//     ask "who should receive this"; that is host/operator configuration the
-//     provider reads at init.
-//   - Alert SUPPRESSION is HOST-SIDE and upstream of this contract: the host
-//     applies its own suppression rules, keyed by signal and check, BEFORE
-//     invoking the provider. A suppressed alert is simply never sent. The
-//     provider therefore has no suppression hook and no suppression-query
-//     broker callback - it must not re-implement or be consulted for it.
-// Because nothing is needed back from the host, this subsystem defines no host
-// data services (PROTOCOL.md "Host data services": they are defined only where
-// a subsystem needs them; pure sinks use none).
+// BEST EFFORT, NEVER BLOCKS (design invariant): the host raises notifications
+// off the per-request hot path (watchdog checks, background work) and fans each
+// one out to every connected plugin whose min_severity it meets. Sending never
+// waits on a plugin: a plugin that falls behind has later notifications
+// dropped, and the host logs each drop. A Result is ADVISORY: the host logs a
+// failed delivery and moves on; it never fails the work that raised the
+// notification. Notifications are not stored or retried; the host also logs
+// every notification it raises, so none is lost silently when no plugin is
+// connected.
 //
-// Wire types (see TYPES.md): notifications are small and structured -> protobuf
-// only. There is no bulk/tabular payload here, so NO Apache Arrow and no
-// streaming RPCs - every message is well under the gRPC cap.
+// SUPPRESSION is host-side and upstream of this contract: the host applies its
+// own suppression rules, keyed by signal and check, before sending. A
+// suppressed alert is never sent, and a provider has no suppression hook.
 //
-// Severity is a STATIC, closed three-level ordinal (INFO < WARNING < CRITICAL),
-// modeled as an enum. Each provider also declares its own MinSeverity threshold
-// at Describe so the host can fan out / gate; on the wire the host still sends
-// the alert's severity on every Send (the host already applies the threshold,
-// but the provider receives the level for rendering, e.g. the "[CRITICAL]"
-// subject tag / color).
+// Wire types (see TYPES.md): notifications are small and structured ->
+// protobuf only. No Arrow; every message is well under the gRPC cap.
+//
+// Severity is a closed three-level ordinal (INFO < WARNING < CRITICAL).
 
 // Code generated by protoc-gen-go. DO NOT EDIT.
 // versions:
@@ -68,6 +58,7 @@ import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	structpb "google.golang.org/protobuf/types/known/structpb"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -81,10 +72,9 @@ const (
 )
 
 // Severity is the closed, ordinal alert level. INFO < WARNING < CRITICAL.
-// The host is the authority on ordering and gating. An UNSPECIFIED severity is
-// a contract violation the host FLAGS rather than coerces: silently treating an
-// unknown level as the lowest would let a provider or a wiring bug downgrade a
-// CRITICAL alert into one nobody is paged for.
+// The host never sends UNSPECIFIED, and a Hello declaring it is taken as
+// WARNING, the default threshold: an unset threshold must not let a provider
+// receive less than a configured one would.
 type Severity int32
 
 const (
@@ -137,26 +127,32 @@ func (Severity) EnumDescriptor() ([]byte, []int) {
 	return file_tsigma_notify_v1_notify_proto_rawDescGZIP(), []int{0}
 }
 
-type DescribeRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+// ConnectRequest is one message from the plugin on the Connect stream.
+type ConnectRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Payload:
+	//
+	//	*ConnectRequest_Hello
+	//	*ConnectRequest_Result
+	Payload       isConnectRequest_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *DescribeRequest) Reset() {
-	*x = DescribeRequest{}
+func (x *ConnectRequest) Reset() {
+	*x = ConnectRequest{}
 	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *DescribeRequest) String() string {
+func (x *ConnectRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*DescribeRequest) ProtoMessage() {}
+func (*ConnectRequest) ProtoMessage() {}
 
-func (x *DescribeRequest) ProtoReflect() protoreflect.Message {
+func (x *ConnectRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -168,36 +164,79 @@ func (x *DescribeRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use DescribeRequest.ProtoReflect.Descriptor instead.
-func (*DescribeRequest) Descriptor() ([]byte, []int) {
+// Deprecated: Use ConnectRequest.ProtoReflect.Descriptor instead.
+func (*ConnectRequest) Descriptor() ([]byte, []int) {
 	return file_tsigma_notify_v1_notify_proto_rawDescGZIP(), []int{0}
 }
 
-type DescribeResponse struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	Name        string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"` // registry key, e.g. "email", "slack", "teams"
-	Description string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
-	// Minimum severity this provider accepts; the host skips Send for any alert
-	// below it. Defaults to WARNING when the provider declares nothing.
-	MinSeverity   Severity `protobuf:"varint,3,opt,name=min_severity,json=minSeverity,proto3,enum=tsigma.notify.v1.Severity" json:"min_severity,omitempty"`
+func (x *ConnectRequest) GetPayload() isConnectRequest_Payload {
+	if x != nil {
+		return x.Payload
+	}
+	return nil
+}
+
+func (x *ConnectRequest) GetHello() *Hello {
+	if x != nil {
+		if x, ok := x.Payload.(*ConnectRequest_Hello); ok {
+			return x.Hello
+		}
+	}
+	return nil
+}
+
+func (x *ConnectRequest) GetResult() *Result {
+	if x != nil {
+		if x, ok := x.Payload.(*ConnectRequest_Result); ok {
+			return x.Result
+		}
+	}
+	return nil
+}
+
+type isConnectRequest_Payload interface {
+	isConnectRequest_Payload()
+}
+
+type ConnectRequest_Hello struct {
+	// Sent once, first.
+	Hello *Hello `protobuf:"bytes,1,opt,name=hello,proto3,oneof"`
+}
+
+type ConnectRequest_Result struct {
+	// One per Notification received, after delivering it.
+	Result *Result `protobuf:"bytes,2,opt,name=result,proto3,oneof"`
+}
+
+func (*ConnectRequest_Hello) isConnectRequest_Payload() {}
+
+func (*ConnectRequest_Result) isConnectRequest_Payload() {}
+
+// ConnectResponse is one message from the host on the Connect stream.
+type ConnectResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Payload:
+	//
+	//	*ConnectResponse_Notification
+	Payload       isConnectResponse_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *DescribeResponse) Reset() {
-	*x = DescribeResponse{}
+func (x *ConnectResponse) Reset() {
+	*x = ConnectResponse{}
 	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *DescribeResponse) String() string {
+func (x *ConnectResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*DescribeResponse) ProtoMessage() {}
+func (*ConnectResponse) ProtoMessage() {}
 
-func (x *DescribeResponse) ProtoReflect() protoreflect.Message {
+func (x *ConnectResponse) ProtoReflect() protoreflect.Message {
 	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -209,117 +248,149 @@ func (x *DescribeResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use DescribeResponse.ProtoReflect.Descriptor instead.
-func (*DescribeResponse) Descriptor() ([]byte, []int) {
+// Deprecated: Use ConnectResponse.ProtoReflect.Descriptor instead.
+func (*ConnectResponse) Descriptor() ([]byte, []int) {
 	return file_tsigma_notify_v1_notify_proto_rawDescGZIP(), []int{1}
 }
 
-func (x *DescribeResponse) GetName() string {
+func (x *ConnectResponse) GetPayload() isConnectResponse_Payload {
 	if x != nil {
-		return x.Name
+		return x.Payload
+	}
+	return nil
+}
+
+func (x *ConnectResponse) GetNotification() *Notification {
+	if x != nil {
+		if x, ok := x.Payload.(*ConnectResponse_Notification); ok {
+			return x.Notification
+		}
+	}
+	return nil
+}
+
+type isConnectResponse_Payload interface {
+	isConnectResponse_Payload()
+}
+
+type ConnectResponse_Notification struct {
+	Notification *Notification `protobuf:"bytes,1,opt,name=notification,proto3,oneof"`
+}
+
+func (*ConnectResponse_Notification) isConnectResponse_Payload() {}
+
+// Hello describes the plugin.
+type Hello struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The plugin's id: the operator-set name its token is bound to.
+	PluginId string `protobuf:"bytes,1,opt,name=plugin_id,json=pluginId,proto3" json:"plugin_id,omitempty"`
+	// What the plugin delivers to, e.g. "email to the signal shop list".
+	Description string `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	// Version of this plugin build, for the host's logs.
+	Version string `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`
+	// The lowest severity this plugin is sent. UNSPECIFIED means WARNING.
+	MinSeverity   Severity `protobuf:"varint,4,opt,name=min_severity,json=minSeverity,proto3,enum=tsigma.notify.v1.Severity" json:"min_severity,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Hello) Reset() {
+	*x = Hello{}
+	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Hello) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Hello) ProtoMessage() {}
+
+func (x *Hello) ProtoReflect() protoreflect.Message {
+	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Hello.ProtoReflect.Descriptor instead.
+func (*Hello) Descriptor() ([]byte, []int) {
+	return file_tsigma_notify_v1_notify_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *Hello) GetPluginId() string {
+	if x != nil {
+		return x.PluginId
 	}
 	return ""
 }
 
-func (x *DescribeResponse) GetDescription() string {
+func (x *Hello) GetDescription() string {
 	if x != nil {
 		return x.Description
 	}
 	return ""
 }
 
-func (x *DescribeResponse) GetMinSeverity() Severity {
+func (x *Hello) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *Hello) GetMinSeverity() Severity {
 	if x != nil {
 		return x.MinSeverity
 	}
 	return Severity_SEVERITY_UNSPECIFIED
 }
 
-// InitializeRequest carries the provider-scoped configuration the host resolves
-// from its settings for THIS provider. The host passes only this provider's
-// keys; the plugin never receives unrelated settings, and never DB credentials.
-//
-// [DESIGN-CHECK: per-provider config key set is open.] A host cannot pass a
-// native settings object across the plugin boundary, and a vendor's provider may
-// need arbitrary keys the host's own settings do not model. Two shapes are
-// possible and NOT decided here:
-//
-//	(a) a flat string map of the env-style keys this provider declares it needs
-//	    (modeled below as `config`), or
-//	(b) the provider declaring its required keys at Describe and the host
-//	    passing exactly those.
-//
-// The flat map (a) is modeled below as the smaller commitment; adopting (b)
-// adds a `required_config_keys` field to DescribeResponse and leaves this
-// message unchanged. Either way: values are strings (env-var shaped); secrets
-// (SMTP password, webhook URL) flow here, so the transport's confidentiality is
-// the host's responsibility, not a field concern.
-type InitializeRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Config        map[string]string      `protobuf:"bytes,1,rep,name=config,proto3" json:"config,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+// Notification is ONE fully formed, already rendered alert. The host does all
+// rendering, gating and suppression upstream; the plugin only delivers.
+type Notification struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Unique on this stream; the plugin's Result names it.
+	Id uint64 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Short summary - email subject / chat header.
+	Subject string `protobuf:"bytes,2,opt,name=subject,proto3" json:"subject,omitempty"`
+	// Full plain-text body.
+	Message string `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
+	// Severity of this alert, for rendering (tag, colour). Never UNSPECIFIED.
+	Severity Severity `protobuf:"varint,4,opt,name=severity,proto3,enum=tsigma.notify.v1.Severity" json:"severity,omitempty"`
+	// Snake-case kind of alert, e.g. "stuck_detector", "silent_signal",
+	// "break_glass_sign_in". Lets a provider route or format by kind.
+	AlertType string `protobuf:"bytes,5,opt,name=alert_type,json=alertType,proto3" json:"alert_type,omitempty"`
+	// When the host raised the alert.
+	RaisedAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=raised_at,json=raisedAt,proto3" json:"raised_at,omitempty"`
+	// Optional structured, alert-type-specific data, absent for alerts that
+	// carry none. Struct because the values are heterogeneous and sometimes
+	// nested (a drift is a float, a count an integer, affected signals a list).
+	Metadata      *structpb.Struct `protobuf:"bytes,7,opt,name=metadata,proto3" json:"metadata,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *InitializeRequest) Reset() {
-	*x = InitializeRequest{}
-	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[2]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *InitializeRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*InitializeRequest) ProtoMessage() {}
-
-func (x *InitializeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[2]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use InitializeRequest.ProtoReflect.Descriptor instead.
-func (*InitializeRequest) Descriptor() ([]byte, []int) {
-	return file_tsigma_notify_v1_notify_proto_rawDescGZIP(), []int{2}
-}
-
-func (x *InitializeRequest) GetConfig() map[string]string {
-	if x != nil {
-		return x.Config
-	}
-	return nil
-}
-
-type InitializeResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`        // false -> host logs `reason` and drops this provider (non-fatal)
-	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"` // human-readable cause when ok=false; empty when ok=true
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *InitializeResponse) Reset() {
-	*x = InitializeResponse{}
+func (x *Notification) Reset() {
+	*x = Notification{}
 	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *InitializeResponse) String() string {
+func (x *Notification) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*InitializeResponse) ProtoMessage() {}
+func (*Notification) ProtoMessage() {}
 
-func (x *InitializeResponse) ProtoReflect() protoreflect.Message {
+func (x *Notification) ProtoReflect() protoreflect.Message {
 	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -331,132 +402,88 @@ func (x *InitializeResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use InitializeResponse.ProtoReflect.Descriptor instead.
-func (*InitializeResponse) Descriptor() ([]byte, []int) {
+// Deprecated: Use Notification.ProtoReflect.Descriptor instead.
+func (*Notification) Descriptor() ([]byte, []int) {
 	return file_tsigma_notify_v1_notify_proto_rawDescGZIP(), []int{3}
 }
 
-func (x *InitializeResponse) GetOk() bool {
+func (x *Notification) GetId() uint64 {
 	if x != nil {
-		return x.Ok
+		return x.Id
 	}
-	return false
+	return 0
 }
 
-func (x *InitializeResponse) GetReason() string {
-	if x != nil {
-		return x.Reason
-	}
-	return ""
-}
-
-// SendRequest is ONE fully-formed, already-rendered notification. The host does
-// all rendering and gating upstream; the provider only delivers.
-type SendRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Short summary - email subject / Slack header.
-	Subject string `protobuf:"bytes,1,opt,name=subject,proto3" json:"subject,omitempty"`
-	// Full plain-text body.
-	Message string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
-	// Severity of THIS alert. The host has already applied MinSeverity gating; the
-	// provider receives the level for rendering (tag, color).
-	Severity Severity `protobuf:"varint,3,opt,name=severity,proto3,enum=tsigma.notify.v1.Severity" json:"severity,omitempty"`
-	// Optional structured, alert-type-specific data, absent for alerts that carry
-	// none. Struct rather than a string map because the values are heterogeneous
-	// and sometimes nested - a drift measurement is a float, a count is an
-	// integer, an affected-signal set is a list - and flattening them to strings
-	// would force every provider to re-parse. Struct is the contract-wide standard
-	// for an arbitrary JSON block (as in method config and report params): a
-	// provider that renders metadata as text stringifies it, and one that needs
-	// typed or nested data gets it intact.
-	Metadata      *structpb.Struct `protobuf:"bytes,4,opt,name=metadata,proto3" json:"metadata,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *SendRequest) Reset() {
-	*x = SendRequest{}
-	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[4]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *SendRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*SendRequest) ProtoMessage() {}
-
-func (x *SendRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[4]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use SendRequest.ProtoReflect.Descriptor instead.
-func (*SendRequest) Descriptor() ([]byte, []int) {
-	return file_tsigma_notify_v1_notify_proto_rawDescGZIP(), []int{4}
-}
-
-func (x *SendRequest) GetSubject() string {
+func (x *Notification) GetSubject() string {
 	if x != nil {
 		return x.Subject
 	}
 	return ""
 }
 
-func (x *SendRequest) GetMessage() string {
+func (x *Notification) GetMessage() string {
 	if x != nil {
 		return x.Message
 	}
 	return ""
 }
 
-func (x *SendRequest) GetSeverity() Severity {
+func (x *Notification) GetSeverity() Severity {
 	if x != nil {
 		return x.Severity
 	}
 	return Severity_SEVERITY_UNSPECIFIED
 }
 
-func (x *SendRequest) GetMetadata() *structpb.Struct {
+func (x *Notification) GetAlertType() string {
+	if x != nil {
+		return x.AlertType
+	}
+	return ""
+}
+
+func (x *Notification) GetRaisedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.RaisedAt
+	}
+	return nil
+}
+
+func (x *Notification) GetMetadata() *structpb.Struct {
 	if x != nil {
 		return x.Metadata
 	}
 	return nil
 }
 
-// SendResponse is ADVISORY. A non-OK result is something the host LOGS; it is
-// NEVER propagated to the alert's caller and NEVER fails ingest or any host work.
-type SendResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`      // false -> delivery failed; host logs `error`, keeps going
-	Error         string                 `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"` // human-readable failure cause when ok=false
+// Result is ADVISORY: the host logs a failed delivery and never propagates it.
+type Result struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The id of the Notification this answers. An id the host did not send ends
+	// the stream with INVALID_ARGUMENT.
+	Id uint64 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	Ok bool   `protobuf:"varint,2,opt,name=ok,proto3" json:"ok,omitempty"`
+	// Human-readable failure cause when ok is false; empty otherwise.
+	Error         string `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *SendResponse) Reset() {
-	*x = SendResponse{}
-	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[5]
+func (x *Result) Reset() {
+	*x = Result{}
+	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *SendResponse) String() string {
+func (x *Result) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*SendResponse) ProtoMessage() {}
+func (*Result) ProtoMessage() {}
 
-func (x *SendResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[5]
+func (x *Result) ProtoReflect() protoreflect.Message {
+	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -467,19 +494,26 @@ func (x *SendResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use SendResponse.ProtoReflect.Descriptor instead.
-func (*SendResponse) Descriptor() ([]byte, []int) {
-	return file_tsigma_notify_v1_notify_proto_rawDescGZIP(), []int{5}
+// Deprecated: Use Result.ProtoReflect.Descriptor instead.
+func (*Result) Descriptor() ([]byte, []int) {
+	return file_tsigma_notify_v1_notify_proto_rawDescGZIP(), []int{4}
 }
 
-func (x *SendResponse) GetOk() bool {
+func (x *Result) GetId() uint64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *Result) GetOk() bool {
 	if x != nil {
 		return x.Ok
 	}
 	return false
 }
 
-func (x *SendResponse) GetError() string {
+func (x *Result) GetError() string {
 	if x != nil {
 		return x.Error
 	}
@@ -490,38 +524,39 @@ var File_tsigma_notify_v1_notify_proto protoreflect.FileDescriptor
 
 const file_tsigma_notify_v1_notify_proto_rawDesc = "" +
 	"\n" +
-	"\x1dtsigma/notify/v1/notify.proto\x12\x10tsigma.notify.v1\x1a\x1cgoogle/protobuf/struct.proto\"\x11\n" +
-	"\x0fDescribeRequest\"\x87\x01\n" +
-	"\x10DescribeResponse\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
-	"\vdescription\x18\x02 \x01(\tR\vdescription\x12=\n" +
-	"\fmin_severity\x18\x03 \x01(\x0e2\x1a.tsigma.notify.v1.SeverityR\vminSeverity\"\x97\x01\n" +
-	"\x11InitializeRequest\x12G\n" +
-	"\x06config\x18\x01 \x03(\v2/.tsigma.notify.v1.InitializeRequest.ConfigEntryR\x06config\x1a9\n" +
-	"\vConfigEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"<\n" +
-	"\x12InitializeResponse\x12\x0e\n" +
-	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xae\x01\n" +
-	"\vSendRequest\x12\x18\n" +
-	"\asubject\x18\x01 \x01(\tR\asubject\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\x126\n" +
-	"\bseverity\x18\x03 \x01(\x0e2\x1a.tsigma.notify.v1.SeverityR\bseverity\x123\n" +
-	"\bmetadata\x18\x04 \x01(\v2\x17.google.protobuf.StructR\bmetadata\"4\n" +
-	"\fSendResponse\x12\x0e\n" +
-	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x14\n" +
-	"\x05error\x18\x02 \x01(\tR\x05error*d\n" +
+	"\x1dtsigma/notify/v1/notify.proto\x12\x10tsigma.notify.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x80\x01\n" +
+	"\x0eConnectRequest\x12/\n" +
+	"\x05hello\x18\x01 \x01(\v2\x17.tsigma.notify.v1.HelloH\x00R\x05hello\x122\n" +
+	"\x06result\x18\x02 \x01(\v2\x18.tsigma.notify.v1.ResultH\x00R\x06resultB\t\n" +
+	"\apayload\"b\n" +
+	"\x0fConnectResponse\x12D\n" +
+	"\fnotification\x18\x01 \x01(\v2\x1e.tsigma.notify.v1.NotificationH\x00R\fnotificationB\t\n" +
+	"\apayload\"\x9f\x01\n" +
+	"\x05Hello\x12\x1b\n" +
+	"\tplugin_id\x18\x01 \x01(\tR\bpluginId\x12 \n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x18\n" +
+	"\aversion\x18\x03 \x01(\tR\aversion\x12=\n" +
+	"\fmin_severity\x18\x04 \x01(\x0e2\x1a.tsigma.notify.v1.SeverityR\vminSeverity\"\x97\x02\n" +
+	"\fNotification\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x18\n" +
+	"\asubject\x18\x02 \x01(\tR\asubject\x12\x18\n" +
+	"\amessage\x18\x03 \x01(\tR\amessage\x126\n" +
+	"\bseverity\x18\x04 \x01(\x0e2\x1a.tsigma.notify.v1.SeverityR\bseverity\x12\x1d\n" +
+	"\n" +
+	"alert_type\x18\x05 \x01(\tR\talertType\x127\n" +
+	"\traised_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\braisedAt\x123\n" +
+	"\bmetadata\x18\a \x01(\v2\x17.google.protobuf.StructR\bmetadata\">\n" +
+	"\x06Result\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x0e\n" +
+	"\x02ok\x18\x02 \x01(\bR\x02ok\x12\x14\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error*d\n" +
 	"\bSeverity\x12\x18\n" +
 	"\x14SEVERITY_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rSEVERITY_INFO\x10\x01\x12\x14\n" +
 	"\x10SEVERITY_WARNING\x10\x02\x12\x15\n" +
-	"\x11SEVERITY_CRITICAL\x10\x032\x82\x02\n" +
-	"\rNotifyService\x12Q\n" +
-	"\bDescribe\x12!.tsigma.notify.v1.DescribeRequest\x1a\".tsigma.notify.v1.DescribeResponse\x12W\n" +
-	"\n" +
-	"Initialize\x12#.tsigma.notify.v1.InitializeRequest\x1a$.tsigma.notify.v1.InitializeResponse\x12E\n" +
-	"\x04Send\x12\x1d.tsigma.notify.v1.SendRequest\x1a\x1e.tsigma.notify.v1.SendResponseBPZNgithub.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/notify/v1;notifyv1b\x06proto3"
+	"\x11SEVERITY_CRITICAL\x10\x032g\n" +
+	"\x11NotifyHostService\x12R\n" +
+	"\aConnect\x12 .tsigma.notify.v1.ConnectRequest\x1a!.tsigma.notify.v1.ConnectResponse(\x010\x01BPZNgithub.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/notify/v1;notifyv1b\x06proto3"
 
 var (
 	file_tsigma_notify_v1_notify_proto_rawDescOnce sync.Once
@@ -536,34 +571,32 @@ func file_tsigma_notify_v1_notify_proto_rawDescGZIP() []byte {
 }
 
 var file_tsigma_notify_v1_notify_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_tsigma_notify_v1_notify_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_tsigma_notify_v1_notify_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_tsigma_notify_v1_notify_proto_goTypes = []any{
-	(Severity)(0),              // 0: tsigma.notify.v1.Severity
-	(*DescribeRequest)(nil),    // 1: tsigma.notify.v1.DescribeRequest
-	(*DescribeResponse)(nil),   // 2: tsigma.notify.v1.DescribeResponse
-	(*InitializeRequest)(nil),  // 3: tsigma.notify.v1.InitializeRequest
-	(*InitializeResponse)(nil), // 4: tsigma.notify.v1.InitializeResponse
-	(*SendRequest)(nil),        // 5: tsigma.notify.v1.SendRequest
-	(*SendResponse)(nil),       // 6: tsigma.notify.v1.SendResponse
-	nil,                        // 7: tsigma.notify.v1.InitializeRequest.ConfigEntry
-	(*structpb.Struct)(nil),    // 8: google.protobuf.Struct
+	(Severity)(0),                 // 0: tsigma.notify.v1.Severity
+	(*ConnectRequest)(nil),        // 1: tsigma.notify.v1.ConnectRequest
+	(*ConnectResponse)(nil),       // 2: tsigma.notify.v1.ConnectResponse
+	(*Hello)(nil),                 // 3: tsigma.notify.v1.Hello
+	(*Notification)(nil),          // 4: tsigma.notify.v1.Notification
+	(*Result)(nil),                // 5: tsigma.notify.v1.Result
+	(*timestamppb.Timestamp)(nil), // 6: google.protobuf.Timestamp
+	(*structpb.Struct)(nil),       // 7: google.protobuf.Struct
 }
 var file_tsigma_notify_v1_notify_proto_depIdxs = []int32{
-	0, // 0: tsigma.notify.v1.DescribeResponse.min_severity:type_name -> tsigma.notify.v1.Severity
-	7, // 1: tsigma.notify.v1.InitializeRequest.config:type_name -> tsigma.notify.v1.InitializeRequest.ConfigEntry
-	0, // 2: tsigma.notify.v1.SendRequest.severity:type_name -> tsigma.notify.v1.Severity
-	8, // 3: tsigma.notify.v1.SendRequest.metadata:type_name -> google.protobuf.Struct
-	1, // 4: tsigma.notify.v1.NotifyService.Describe:input_type -> tsigma.notify.v1.DescribeRequest
-	3, // 5: tsigma.notify.v1.NotifyService.Initialize:input_type -> tsigma.notify.v1.InitializeRequest
-	5, // 6: tsigma.notify.v1.NotifyService.Send:input_type -> tsigma.notify.v1.SendRequest
-	2, // 7: tsigma.notify.v1.NotifyService.Describe:output_type -> tsigma.notify.v1.DescribeResponse
-	4, // 8: tsigma.notify.v1.NotifyService.Initialize:output_type -> tsigma.notify.v1.InitializeResponse
-	6, // 9: tsigma.notify.v1.NotifyService.Send:output_type -> tsigma.notify.v1.SendResponse
-	7, // [7:10] is the sub-list for method output_type
-	4, // [4:7] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	3, // 0: tsigma.notify.v1.ConnectRequest.hello:type_name -> tsigma.notify.v1.Hello
+	5, // 1: tsigma.notify.v1.ConnectRequest.result:type_name -> tsigma.notify.v1.Result
+	4, // 2: tsigma.notify.v1.ConnectResponse.notification:type_name -> tsigma.notify.v1.Notification
+	0, // 3: tsigma.notify.v1.Hello.min_severity:type_name -> tsigma.notify.v1.Severity
+	0, // 4: tsigma.notify.v1.Notification.severity:type_name -> tsigma.notify.v1.Severity
+	6, // 5: tsigma.notify.v1.Notification.raised_at:type_name -> google.protobuf.Timestamp
+	7, // 6: tsigma.notify.v1.Notification.metadata:type_name -> google.protobuf.Struct
+	1, // 7: tsigma.notify.v1.NotifyHostService.Connect:input_type -> tsigma.notify.v1.ConnectRequest
+	2, // 8: tsigma.notify.v1.NotifyHostService.Connect:output_type -> tsigma.notify.v1.ConnectResponse
+	8, // [8:9] is the sub-list for method output_type
+	7, // [7:8] is the sub-list for method input_type
+	7, // [7:7] is the sub-list for extension type_name
+	7, // [7:7] is the sub-list for extension extendee
+	0, // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_tsigma_notify_v1_notify_proto_init() }
@@ -571,13 +604,20 @@ func file_tsigma_notify_v1_notify_proto_init() {
 	if File_tsigma_notify_v1_notify_proto != nil {
 		return
 	}
+	file_tsigma_notify_v1_notify_proto_msgTypes[0].OneofWrappers = []any{
+		(*ConnectRequest_Hello)(nil),
+		(*ConnectRequest_Result)(nil),
+	}
+	file_tsigma_notify_v1_notify_proto_msgTypes[1].OneofWrappers = []any{
+		(*ConnectResponse_Notification)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_tsigma_notify_v1_notify_proto_rawDesc), len(file_tsigma_notify_v1_notify_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   7,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

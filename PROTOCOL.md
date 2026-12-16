@@ -1,9 +1,9 @@
 # Plugin Wire Protocol
 
 > **Status: draft** ([ADR-0007](adr/0007-every-plugin-dials-the-host.md), proposed).
-> Nothing uses this contract yet, and it changes in place. `tsigma.method.v1` is
-> and `tsigma.metric.v1` are written to this protocol; the notify, auth and storage
-> services are still to be written to it.
+> Nothing uses this contract yet, and it changes in place. `tsigma.method.v1`,
+> `tsigma.metric.v1` and `tsigma.notify.v1` are written to this protocol; the auth and
+> storage services are still to be written to it.
 > Items marked **[DESIGN-CHECK]** are open and are not to be picked by an implementer.
 
 Every TSIGMA plugin **dials the host**. The host listens and serves each subsystem's
