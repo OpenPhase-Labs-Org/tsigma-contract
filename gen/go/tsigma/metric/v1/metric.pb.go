@@ -563,10 +563,13 @@ type Hello struct {
 	Description string `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
 	// Version of this plugin build. Recorded with the plugin's position, so a
 	// derived table can be traced to the build that wrote it.
-	Version string        `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`
-	Scopes  []DeviceScope `protobuf:"varint,4,rep,packed,name=scopes,proto3,enum=tsigma.metric.v1.DeviceScope" json:"scopes,omitempty"`
-	// The events the plugin needs. The host sends exactly these and no others.
-	// Empty = every event.
+	Version string `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`
+	// The kinds of events the plugin is fed. Empty = CONTROLLER only. A plugin is
+	// fed sensor batches only when it lists SENSOR.
+	Scopes []DeviceScope `protobuf:"varint,4,rep,packed,name=scopes,proto3,enum=tsigma.metric.v1.DeviceScope" json:"scopes,omitempty"`
+	// The controller events the plugin needs. The host sends exactly these and no
+	// others. Empty = every controller event. Selectors do not apply to sensor
+	// events: a SENSOR plugin is fed every speed reading.
 	Events []*EventSelector `protobuf:"bytes,5,rep,name=events,proto3" json:"events,omitempty"`
 	// The reports this plugin serves. Empty = it serves none.
 	Reports       []*Report `protobuf:"bytes,6,rep,name=reports,proto3" json:"reports,omitempty"`
@@ -813,7 +816,8 @@ type CommittedBatch struct {
 	// When the host committed the events.
 	CommittedAt *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=committed_at,json=committedAt,proto3" json:"committed_at,omitempty"`
 	// One Apache Arrow IPC stream of committed events, in the schema TYPES.md
-	// gives under "Committed events".
+	// gives for the batch's scope: "Committed events" for CONTROLLER,
+	// "Committed speed readings" for SENSOR.
 	EventsArrowIpc []byte `protobuf:"bytes,3,opt,name=events_arrow_ipc,json=eventsArrowIpc,proto3" json:"events_arrow_ipc,omitempty"`
 	// True on the last message of this position.
 	Final bool `protobuf:"varint,4,opt,name=final,proto3" json:"final,omitempty"`
@@ -827,8 +831,11 @@ type CommittedBatch struct {
 	// from fetches it again, with GetSignalConfig, when a signal's revision is not
 	// the one it has.
 	SignalConfigRevisions map[string]string `protobuf:"bytes,7,rep,name=signal_config_revisions,json=signalConfigRevisions,proto3" json:"signal_config_revisions,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// Which kind of events this position holds; every part of a position has the
+	// same scope. UNSPECIFIED = CONTROLLER.
+	Scope         DeviceScope `protobuf:"varint,8,opt,name=scope,proto3,enum=tsigma.metric.v1.DeviceScope" json:"scope,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CommittedBatch) Reset() {
@@ -908,6 +915,13 @@ func (x *CommittedBatch) GetSignalConfigRevisions() map[string]string {
 		return x.SignalConfigRevisions
 	}
 	return nil
+}
+
+func (x *CommittedBatch) GetScope() DeviceScope {
+	if x != nil {
+		return x.Scope
+	}
+	return DeviceScope_DEVICE_SCOPE_UNSPECIFIED
 }
 
 // Ack confirms the plugin has durably written everything it derived from the
@@ -2027,8 +2041,12 @@ type Detector struct {
 	MovementDelaySec     *int32                 `protobuf:"varint,12,opt,name=movement_delay_sec,json=movementDelaySec,proto3,oneof" json:"movement_delay_sec,omitempty"`
 	DateAdded            *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=date_added,json=dateAdded,proto3" json:"date_added,omitempty"`
 	DateDisabled         *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=date_disabled,json=dateDisabled,proto3,oneof" json:"date_disabled,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// The agency's identifier for the detector, as a sensor reports it. A speed
+	// reading's detector_id names the detector whose identifier equals it,
+	// exactly (TYPES.md, "Committed speed readings"). Empty when none is set.
+	Identifier    string `protobuf:"bytes,15,opt,name=identifier,proto3" json:"identifier,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Detector) Reset() {
@@ -2159,6 +2177,13 @@ func (x *Detector) GetDateDisabled() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Detector) GetIdentifier() string {
+	if x != nil {
+		return x.Identifier
+	}
+	return ""
+}
+
 var File_tsigma_metric_v1_metric_proto protoreflect.FileDescriptor
 
 const file_tsigma_metric_v1_metric_proto_rawDesc = "" +
@@ -2190,7 +2215,7 @@ const file_tsigma_metric_v1_metric_proto_rawDesc = "" +
 	"\ahealthy\x18\x01 \x01(\bR\ahealthy\x12\x16\n" +
 	"\x06detail\x18\x02 \x01(\tR\x06detail\"*\n" +
 	"\x05Start\x12!\n" +
-	"\fresume_after\x18\x01 \x01(\tR\vresumeAfter\"\xa4\x04\n" +
+	"\fresume_after\x18\x01 \x01(\tR\vresumeAfter\"\xd9\x04\n" +
 	"\x0eCommittedBatch\x12\x1a\n" +
 	"\bposition\x18\x01 \x01(\tR\bposition\x12=\n" +
 	"\fcommitted_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\vcommittedAt\x12(\n" +
@@ -2198,7 +2223,8 @@ const file_tsigma_metric_v1_metric_proto_rawDesc = "" +
 	"\x05final\x18\x04 \x01(\bR\x05final\x12`\n" +
 	"\x10signal_timezones\x18\x05 \x03(\v25.tsigma.metric.v1.CommittedBatch.SignalTimezonesEntryR\x0fsignalTimezones\x12\x12\n" +
 	"\x04part\x18\x06 \x01(\rR\x04part\x12s\n" +
-	"\x17signal_config_revisions\x18\a \x03(\v2;.tsigma.metric.v1.CommittedBatch.SignalConfigRevisionsEntryR\x15signalConfigRevisions\x1aB\n" +
+	"\x17signal_config_revisions\x18\a \x03(\v2;.tsigma.metric.v1.CommittedBatch.SignalConfigRevisionsEntryR\x15signalConfigRevisions\x123\n" +
+	"\x05scope\x18\b \x01(\x0e2\x1d.tsigma.metric.v1.DeviceScopeR\x05scope\x1aB\n" +
 	"\x14SignalTimezonesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aH\n" +
@@ -2301,7 +2327,7 @@ const file_tsigma_metric_v1_metric_proto_rawDesc = "" +
 	"\x11_permissive_phaseB\x13\n" +
 	"\x11_pedestrian_phaseB\x1a\n" +
 	"\x18_transit_signal_priorityB\x06\n" +
-	"\x04_mph\"\x87\x06\n" +
+	"\x04_mph\"\xa7\x06\n" +
 	"\bDetector\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\achannel\x18\x02 \x01(\x05R\achannel\x12\x1a\n" +
@@ -2319,7 +2345,10 @@ const file_tsigma_metric_v1_metric_proto_rawDesc = "" +
 	"\x12movement_delay_sec\x18\f \x01(\x05H\x05R\x10movementDelaySec\x88\x01\x01\x129\n" +
 	"\n" +
 	"date_added\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\tdateAdded\x12D\n" +
-	"\rdate_disabled\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampH\x06R\fdateDisabled\x88\x01\x01B\x0e\n" +
+	"\rdate_disabled\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampH\x06R\fdateDisabled\x88\x01\x01\x12\x1e\n" +
+	"\n" +
+	"identifier\x18\x0f \x01(\tR\n" +
+	"identifierB\x0e\n" +
 	"\f_lane_numberB\x19\n" +
 	"\x17_distance_from_stop_barB\x15\n" +
 	"\x13_decision_point_secB\x19\n" +
@@ -2417,33 +2446,34 @@ var file_tsigma_metric_v1_metric_proto_depIdxs = []int32{
 	30, // 11: tsigma.metric.v1.CommittedBatch.committed_at:type_name -> google.protobuf.Timestamp
 	26, // 12: tsigma.metric.v1.CommittedBatch.signal_timezones:type_name -> tsigma.metric.v1.CommittedBatch.SignalTimezonesEntry
 	27, // 13: tsigma.metric.v1.CommittedBatch.signal_config_revisions:type_name -> tsigma.metric.v1.CommittedBatch.SignalConfigRevisionsEntry
-	1,  // 14: tsigma.metric.v1.Report.category:type_name -> tsigma.metric.v1.ReportCategory
-	2,  // 15: tsigma.metric.v1.Report.estimated_time:type_name -> tsigma.metric.v1.EstimatedTime
-	13, // 16: tsigma.metric.v1.Report.params:type_name -> tsigma.metric.v1.ParamField
-	3,  // 17: tsigma.metric.v1.ParamField.type:type_name -> tsigma.metric.v1.ParamType
-	31, // 18: tsigma.metric.v1.ParamField.default:type_name -> google.protobuf.Value
-	15, // 19: tsigma.metric.v1.GenerateCall.request:type_name -> tsigma.metric.v1.GenerateRequest
-	28, // 20: tsigma.metric.v1.GenerateCall.signal_timezones:type_name -> tsigma.metric.v1.GenerateCall.SignalTimezonesEntry
-	29, // 21: tsigma.metric.v1.GenerateCall.signal_config_revisions:type_name -> tsigma.metric.v1.GenerateCall.SignalConfigRevisionsEntry
-	32, // 22: tsigma.metric.v1.GenerateRequest.params:type_name -> google.protobuf.Struct
-	19, // 23: tsigma.metric.v1.GenerateReply.view_model:type_name -> tsigma.metric.v1.ViewModel
-	18, // 24: tsigma.metric.v1.GenerateReply.end:type_name -> tsigma.metric.v1.GenerateEnd
-	22, // 25: tsigma.metric.v1.GetSignalConfigResponse.signals:type_name -> tsigma.metric.v1.SignalConfig
-	23, // 26: tsigma.metric.v1.SignalConfig.versions:type_name -> tsigma.metric.v1.SignalVersion
-	30, // 27: tsigma.metric.v1.SignalVersion.effective_from:type_name -> google.protobuf.Timestamp
-	24, // 28: tsigma.metric.v1.SignalVersion.approaches:type_name -> tsigma.metric.v1.Approach
-	25, // 29: tsigma.metric.v1.Approach.detectors:type_name -> tsigma.metric.v1.Detector
-	30, // 30: tsigma.metric.v1.Detector.date_added:type_name -> google.protobuf.Timestamp
-	30, // 31: tsigma.metric.v1.Detector.date_disabled:type_name -> google.protobuf.Timestamp
-	4,  // 32: tsigma.metric.v1.MetricHostService.Connect:input_type -> tsigma.metric.v1.ConnectRequest
-	20, // 33: tsigma.metric.v1.MetricHostService.GetSignalConfig:input_type -> tsigma.metric.v1.GetSignalConfigRequest
-	5,  // 34: tsigma.metric.v1.MetricHostService.Connect:output_type -> tsigma.metric.v1.ConnectResponse
-	21, // 35: tsigma.metric.v1.MetricHostService.GetSignalConfig:output_type -> tsigma.metric.v1.GetSignalConfigResponse
-	34, // [34:36] is the sub-list for method output_type
-	32, // [32:34] is the sub-list for method input_type
-	32, // [32:32] is the sub-list for extension type_name
-	32, // [32:32] is the sub-list for extension extendee
-	0,  // [0:32] is the sub-list for field type_name
+	0,  // 14: tsigma.metric.v1.CommittedBatch.scope:type_name -> tsigma.metric.v1.DeviceScope
+	1,  // 15: tsigma.metric.v1.Report.category:type_name -> tsigma.metric.v1.ReportCategory
+	2,  // 16: tsigma.metric.v1.Report.estimated_time:type_name -> tsigma.metric.v1.EstimatedTime
+	13, // 17: tsigma.metric.v1.Report.params:type_name -> tsigma.metric.v1.ParamField
+	3,  // 18: tsigma.metric.v1.ParamField.type:type_name -> tsigma.metric.v1.ParamType
+	31, // 19: tsigma.metric.v1.ParamField.default:type_name -> google.protobuf.Value
+	15, // 20: tsigma.metric.v1.GenerateCall.request:type_name -> tsigma.metric.v1.GenerateRequest
+	28, // 21: tsigma.metric.v1.GenerateCall.signal_timezones:type_name -> tsigma.metric.v1.GenerateCall.SignalTimezonesEntry
+	29, // 22: tsigma.metric.v1.GenerateCall.signal_config_revisions:type_name -> tsigma.metric.v1.GenerateCall.SignalConfigRevisionsEntry
+	32, // 23: tsigma.metric.v1.GenerateRequest.params:type_name -> google.protobuf.Struct
+	19, // 24: tsigma.metric.v1.GenerateReply.view_model:type_name -> tsigma.metric.v1.ViewModel
+	18, // 25: tsigma.metric.v1.GenerateReply.end:type_name -> tsigma.metric.v1.GenerateEnd
+	22, // 26: tsigma.metric.v1.GetSignalConfigResponse.signals:type_name -> tsigma.metric.v1.SignalConfig
+	23, // 27: tsigma.metric.v1.SignalConfig.versions:type_name -> tsigma.metric.v1.SignalVersion
+	30, // 28: tsigma.metric.v1.SignalVersion.effective_from:type_name -> google.protobuf.Timestamp
+	24, // 29: tsigma.metric.v1.SignalVersion.approaches:type_name -> tsigma.metric.v1.Approach
+	25, // 30: tsigma.metric.v1.Approach.detectors:type_name -> tsigma.metric.v1.Detector
+	30, // 31: tsigma.metric.v1.Detector.date_added:type_name -> google.protobuf.Timestamp
+	30, // 32: tsigma.metric.v1.Detector.date_disabled:type_name -> google.protobuf.Timestamp
+	4,  // 33: tsigma.metric.v1.MetricHostService.Connect:input_type -> tsigma.metric.v1.ConnectRequest
+	20, // 34: tsigma.metric.v1.MetricHostService.GetSignalConfig:input_type -> tsigma.metric.v1.GetSignalConfigRequest
+	5,  // 35: tsigma.metric.v1.MetricHostService.Connect:output_type -> tsigma.metric.v1.ConnectResponse
+	21, // 36: tsigma.metric.v1.MetricHostService.GetSignalConfig:output_type -> tsigma.metric.v1.GetSignalConfigResponse
+	35, // [35:37] is the sub-list for method output_type
+	33, // [33:35] is the sub-list for method input_type
+	33, // [33:33] is the sub-list for extension type_name
+	33, // [33:33] is the sub-list for extension extendee
+	0,  // [0:33] is the sub-list for field type_name
 }
 
 func init() { file_tsigma_metric_v1_metric_proto_init() }

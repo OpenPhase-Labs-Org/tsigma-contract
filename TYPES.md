@@ -63,13 +63,39 @@ alone is not the key.
 The same schema is the input of a browser-side metric module (ADR-0026), so a
 calculation shared by a plugin and a module reads one shape.
 
+## Committed speed readings
+
+A `CommittedBatch` whose `scope` is `DEVICE_SCOPE_SENSOR` carries speed readings
+(`sensor.v1` `SpeedEvent`s) as the host stored them, in this schema. Only a plugin
+whose `Hello.scopes` lists `SENSOR` receives such batches. One row per reading:
+
+| Column | Arrow type | Notes |
+|--------|------------|-------|
+| `signal_id` | utf8 | The intersection the reading belongs to, from the subject it arrived on. |
+| `event_time` | timestamp[us], UTC | Batch base plus offset; as observed, never adjusted. |
+| `detector_id` | utf8 | The sensor's detection-zone identifier, as observed. |
+| `mph` | uint32 | As observed; never derived from `kph`. |
+| `kph` | uint32 | As observed; never derived from `mph`. |
+| `time_flag` | nullable utf8 | Set when the host flagged the reading's time; null otherwise. |
+
+`detector_id` names a configured detector by its `Detector.identifier` (see "Signal
+configuration"), compared as exact strings: a plugin joins a reading to the detector,
+and so to its approach, in the signal version in force at `event_time`. A reading
+whose `detector_id` matches no detector's `identifier` in that version is unmatched;
+the host stores and sends it anyway. `id` and `channel` are not the join.
+
+A plugin keys idempotent writes on all of `(signal_id, event_time, detector_id, mph,
+kph)`, since it may see a batch more than once.
+
 ## Signal configuration
 
 `GetSignalConfig` (ADR-0025) returns `SignalConfig` for each requested signal: its
 `revision` and every `SignalVersion`, oldest `effective_from` first. A version holds the
 names, location, `show_on_charts`, `ped_count_one_to_one` and the signal's `Approach`es
 (phases, overlap flags, posted speed, ped detector channels) with their `Detector`s
-(channel, detection types, lane, distances and timings, `date_added`, `date_disabled`).
+(channel, `identifier`, detection types, lane, distances and timings, `date_added`,
+`date_disabled`). `identifier` is the agency's name for the detector that speed
+sensors report as `detector_id`; empty when the agency set none.
 Jurisdiction, region and area are not part of it. A field the host does not know is
 unset (proto3 `optional`), never zero. Enumerations travel as the host's strings. The
 revision is opaque; compare it for equality only.
