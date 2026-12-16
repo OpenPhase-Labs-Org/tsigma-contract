@@ -3,58 +3,48 @@
 
 // TSIGMA Contract - Notification subsystem.
 //
-// [DESIGN-CHECK: connection model. This service is written with the host
-// calling the plugin. Under PROTOCOL.md every plugin dials the host and the
-// host serves each subsystem's service (ADR-0007), so this service is still to
-// be written to that model: whether the notify plugin keeps one long-lived
-// stream or holds a stream plus ordinary calls is open. Do not pick.]
+// CONNECTION: the plugin dials the host (ADR-0007, PROTOCOL.md). The host serves
+// NotifyHostService and the plugin is its client. A plugin opens ONE long-lived
+// bidirectional stream, Connect: the plugin describes itself, the host sends it
+// notifications, and the plugin reports each delivery's result. The open stream
+// is the plugin's liveness; a plugin that is not connected receives nothing.
+//
+// IDENTITY: the call carries "authorization: Bearer <token>". The operator binds
+// each token to one plugin id. Hello.plugin_id must equal the token's id (else
+// PERMISSION_DENIED); an unknown token is UNAUTHENTICATED. One live stream per
+// plugin id: a newer Connect replaces the older one, which the host ends with
+// ABORTED.
 //
 // Trust posture: UNTRUSTED-VENDOR-OK. A notification provider is an output-only
-// sink (email, Slack, Teams, PagerDuty, ...). It receives no DB credentials and
-// uses no consume-side broker services; the host hands it a single, fully-formed,
-// already-rendered alert and the provider delivers it to an external channel.
-// The provider never reads host data, never resolves recipients from the host,
-// and never reaches back - it is the simplest of the wire subsystems.
+// sink (email, Slack, Teams, PagerDuty, ...). It receives no database
+// credentials and calls no host data services; the host hands it a single,
+// fully formed, already rendered notification and the provider delivers it to
+// an external channel. It never reads host data and never resolves recipients
+// from the host.
 //
-// Best-effort, NEVER blocks ingest (design invariant): notification is
-// fire-and-forget. The host triggers it OFF the per-request hot path (watchdog,
-// alerts, background ingest work), fans out to every active provider, and
-// CATCHES and LOGS every provider error. A Send failure is therefore
-// ADVISORY ONLY: the host
-// records it and moves on; it never fails the host operation that produced the
-// alert, and it never returns to the alert's caller. Send below returns a status
-// for the host to LOG, not to act on - a non-OK Send must never be allowed to
-// abort ingest or any other host work.
+// PROVIDER CONFIGURATION is the plugin's own: SMTP host, webhook URL, recipients
+// and their secrets are configured for the plugin process by the operator, the
+// same way a metric plugin's database credentials are. The host never holds or
+// passes them, so no secret crosses this stream.
 //
-// IMPLEMENT-SIDE ONLY. All RPCs are host -> plugin. There is NO consume-side
-// broker callback in this subsystem, by design:
-//   - The alert payload is fully self-contained: subject, message, severity,
-//     and a structured metadata block. The provider needs nothing from the host
-//     to deliver it.
-//   - Recipient/channel config (SMTP host, webhook URL, ...) is provider-owned,
-//     supplied once at Initialize from provider-scoped settings - NOT resolved
-//     per-send from a host broker service. The provider does not call back to
-//     ask "who should receive this"; that is host/operator configuration the
-//     provider reads at init.
-//   - Alert SUPPRESSION is HOST-SIDE and upstream of this contract: the host
-//     applies its own suppression rules, keyed by signal and check, BEFORE
-//     invoking the provider. A suppressed alert is simply never sent. The
-//     provider therefore has no suppression hook and no suppression-query
-//     broker callback - it must not re-implement or be consulted for it.
-// Because nothing is needed back from the host, this subsystem defines no host
-// data services (PROTOCOL.md "Host data services": they are defined only where
-// a subsystem needs them; pure sinks use none).
+// BEST EFFORT, NEVER BLOCKS (design invariant): the host raises notifications
+// off the per-request hot path (watchdog checks, background work) and fans each
+// one out to every connected plugin whose min_severity it meets. Sending never
+// waits on a plugin: a plugin that falls behind has later notifications
+// dropped, and the host logs each drop. A Result is ADVISORY: the host logs a
+// failed delivery and moves on; it never fails the work that raised the
+// notification. Notifications are not stored or retried; the host also logs
+// every notification it raises, so none is lost silently when no plugin is
+// connected.
 //
-// Wire types (see TYPES.md): notifications are small and structured -> protobuf
-// only. There is no bulk/tabular payload here, so NO Apache Arrow and no
-// streaming RPCs - every message is well under the gRPC cap.
+// SUPPRESSION is host-side and upstream of this contract: the host applies its
+// own suppression rules, keyed by signal and check, before sending. A
+// suppressed alert is never sent, and a provider has no suppression hook.
 //
-// Severity is a STATIC, closed three-level ordinal (INFO < WARNING < CRITICAL),
-// modeled as an enum. Each provider also declares its own MinSeverity threshold
-// at Describe so the host can fan out / gate; on the wire the host still sends
-// the alert's severity on every Send (the host already applies the threshold,
-// but the provider receives the level for rendering, e.g. the "[CRITICAL]"
-// subject tag / color).
+// Wire types (see TYPES.md): notifications are small and structured ->
+// protobuf only. No Arrow; every message is well under the gRPC cap.
+//
+// Severity is a closed three-level ordinal (INFO < WARNING < CRITICAL).
 
 // Code generated by protoc-gen-go-grpc. DO NOT EDIT.
 // versions:
@@ -77,217 +67,113 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	NotifyService_Describe_FullMethodName   = "/tsigma.notify.v1.NotifyService/Describe"
-	NotifyService_Initialize_FullMethodName = "/tsigma.notify.v1.NotifyService/Initialize"
-	NotifyService_Send_FullMethodName       = "/tsigma.notify.v1.NotifyService/Send"
+	NotifyHostService_Connect_FullMethodName = "/tsigma.notify.v1.NotifyHostService/Connect"
 )
 
-// NotifyServiceClient is the client API for NotifyService service.
+// NotifyHostServiceClient is the client API for NotifyHostService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// NotifyService is implemented by a notification-provider plugin and called by the
-// host. All RPCs are host -> plugin (implement-side); a provider uses no
-// consume-side broker services.
-type NotifyServiceClient interface {
-	// Describe returns the provider's identity and static delivery properties
-	// (its registry key and the minimum severity it accepts). The host uses
-	// MinSeverity to fan out: notifications below this level are never sent to
-	// this provider. Both are static properties of the provider, not per-send
-	// parameters.
-	Describe(ctx context.Context, in *DescribeRequest, opts ...grpc.CallOption) (*DescribeResponse, error)
-	// Initialize configures the provider from host-supplied, provider-scoped
-	// settings (SMTP host/port, webhook URL, recipients, ...) once after launch.
-	// A provider that cannot configure itself reports ok=false with a reason; the
-	// host then
-	// logs it and EXCLUDES the provider from the active set (non-fatal - the host
-	// continues without it). Initialize never makes the host fail.
-	Initialize(ctx context.Context, in *InitializeRequest, opts ...grpc.CallOption) (*InitializeResponse, error)
-	// Send delivers ONE already-rendered notification to the provider's channel.
-	// Host -> plugin, unary, fire-and-forget from the host's perspective: the
-	// returned SendResponse is ADVISORY (the host LOGS a non-OK result and never
-	// propagates it). Send must never block ingest.
-	Send(ctx context.Context, in *SendRequest, opts ...grpc.CallOption) (*SendResponse, error)
+// NotifyHostService is served by the host; a notification plugin is its client.
+type NotifyHostServiceClient interface {
+	// Connect is long-lived and bidirectional, opened by the plugin. The plugin's
+	// first message is Hello. The host then sends a Notification for each alert
+	// at or above the plugin's min_severity; the plugin answers each with one
+	// Result naming its id. Either side may end the stream; the plugin
+	// reconnects with backoff. Notifications raised while it is disconnected are
+	// not replayed.
+	Connect(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ConnectRequest, ConnectResponse], error)
 }
 
-type notifyServiceClient struct {
+type notifyHostServiceClient struct {
 	cc grpc.ClientConnInterface
 }
 
-func NewNotifyServiceClient(cc grpc.ClientConnInterface) NotifyServiceClient {
-	return &notifyServiceClient{cc}
+func NewNotifyHostServiceClient(cc grpc.ClientConnInterface) NotifyHostServiceClient {
+	return &notifyHostServiceClient{cc}
 }
 
-func (c *notifyServiceClient) Describe(ctx context.Context, in *DescribeRequest, opts ...grpc.CallOption) (*DescribeResponse, error) {
+func (c *notifyHostServiceClient) Connect(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ConnectRequest, ConnectResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(DescribeResponse)
-	err := c.cc.Invoke(ctx, NotifyService_Describe_FullMethodName, in, out, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &NotifyHostService_ServiceDesc.Streams[0], NotifyHostService_Connect_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
-	return out, nil
+	x := &grpc.GenericClientStream[ConnectRequest, ConnectResponse]{ClientStream: stream}
+	return x, nil
 }
 
-func (c *notifyServiceClient) Initialize(ctx context.Context, in *InitializeRequest, opts ...grpc.CallOption) (*InitializeResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(InitializeResponse)
-	err := c.cc.Invoke(ctx, NotifyService_Initialize_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NotifyHostService_ConnectClient = grpc.BidiStreamingClient[ConnectRequest, ConnectResponse]
 
-func (c *notifyServiceClient) Send(ctx context.Context, in *SendRequest, opts ...grpc.CallOption) (*SendResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(SendResponse)
-	err := c.cc.Invoke(ctx, NotifyService_Send_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// NotifyServiceServer is the server API for NotifyService service.
-// All implementations must embed UnimplementedNotifyServiceServer
+// NotifyHostServiceServer is the server API for NotifyHostService service.
+// All implementations must embed UnimplementedNotifyHostServiceServer
 // for forward compatibility.
 //
-// NotifyService is implemented by a notification-provider plugin and called by the
-// host. All RPCs are host -> plugin (implement-side); a provider uses no
-// consume-side broker services.
-type NotifyServiceServer interface {
-	// Describe returns the provider's identity and static delivery properties
-	// (its registry key and the minimum severity it accepts). The host uses
-	// MinSeverity to fan out: notifications below this level are never sent to
-	// this provider. Both are static properties of the provider, not per-send
-	// parameters.
-	Describe(context.Context, *DescribeRequest) (*DescribeResponse, error)
-	// Initialize configures the provider from host-supplied, provider-scoped
-	// settings (SMTP host/port, webhook URL, recipients, ...) once after launch.
-	// A provider that cannot configure itself reports ok=false with a reason; the
-	// host then
-	// logs it and EXCLUDES the provider from the active set (non-fatal - the host
-	// continues without it). Initialize never makes the host fail.
-	Initialize(context.Context, *InitializeRequest) (*InitializeResponse, error)
-	// Send delivers ONE already-rendered notification to the provider's channel.
-	// Host -> plugin, unary, fire-and-forget from the host's perspective: the
-	// returned SendResponse is ADVISORY (the host LOGS a non-OK result and never
-	// propagates it). Send must never block ingest.
-	Send(context.Context, *SendRequest) (*SendResponse, error)
-	mustEmbedUnimplementedNotifyServiceServer()
+// NotifyHostService is served by the host; a notification plugin is its client.
+type NotifyHostServiceServer interface {
+	// Connect is long-lived and bidirectional, opened by the plugin. The plugin's
+	// first message is Hello. The host then sends a Notification for each alert
+	// at or above the plugin's min_severity; the plugin answers each with one
+	// Result naming its id. Either side may end the stream; the plugin
+	// reconnects with backoff. Notifications raised while it is disconnected are
+	// not replayed.
+	Connect(grpc.BidiStreamingServer[ConnectRequest, ConnectResponse]) error
+	mustEmbedUnimplementedNotifyHostServiceServer()
 }
 
-// UnimplementedNotifyServiceServer must be embedded to have
+// UnimplementedNotifyHostServiceServer must be embedded to have
 // forward compatible implementations.
 //
 // NOTE: this should be embedded by value instead of pointer to avoid a nil
 // pointer dereference when methods are called.
-type UnimplementedNotifyServiceServer struct{}
+type UnimplementedNotifyHostServiceServer struct{}
 
-func (UnimplementedNotifyServiceServer) Describe(context.Context, *DescribeRequest) (*DescribeResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method Describe not implemented")
+func (UnimplementedNotifyHostServiceServer) Connect(grpc.BidiStreamingServer[ConnectRequest, ConnectResponse]) error {
+	return status.Errorf(codes.Unimplemented, "method Connect not implemented")
 }
-func (UnimplementedNotifyServiceServer) Initialize(context.Context, *InitializeRequest) (*InitializeResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method Initialize not implemented")
-}
-func (UnimplementedNotifyServiceServer) Send(context.Context, *SendRequest) (*SendResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method Send not implemented")
-}
-func (UnimplementedNotifyServiceServer) mustEmbedUnimplementedNotifyServiceServer() {}
-func (UnimplementedNotifyServiceServer) testEmbeddedByValue()                       {}
+func (UnimplementedNotifyHostServiceServer) mustEmbedUnimplementedNotifyHostServiceServer() {}
+func (UnimplementedNotifyHostServiceServer) testEmbeddedByValue()                           {}
 
-// UnsafeNotifyServiceServer may be embedded to opt out of forward compatibility for this service.
-// Use of this interface is not recommended, as added methods to NotifyServiceServer will
+// UnsafeNotifyHostServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to NotifyHostServiceServer will
 // result in compilation errors.
-type UnsafeNotifyServiceServer interface {
-	mustEmbedUnimplementedNotifyServiceServer()
+type UnsafeNotifyHostServiceServer interface {
+	mustEmbedUnimplementedNotifyHostServiceServer()
 }
 
-func RegisterNotifyServiceServer(s grpc.ServiceRegistrar, srv NotifyServiceServer) {
-	// If the following call pancis, it indicates UnimplementedNotifyServiceServer was
+func RegisterNotifyHostServiceServer(s grpc.ServiceRegistrar, srv NotifyHostServiceServer) {
+	// If the following call pancis, it indicates UnimplementedNotifyHostServiceServer was
 	// embedded by pointer and is nil.  This will cause panics if an
 	// unimplemented method is ever invoked, so we test this at initialization
 	// time to prevent it from happening at runtime later due to I/O.
 	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
 		t.testEmbeddedByValue()
 	}
-	s.RegisterService(&NotifyService_ServiceDesc, srv)
+	s.RegisterService(&NotifyHostService_ServiceDesc, srv)
 }
 
-func _NotifyService_Describe_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(DescribeRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(NotifyServiceServer).Describe(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: NotifyService_Describe_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(NotifyServiceServer).Describe(ctx, req.(*DescribeRequest))
-	}
-	return interceptor(ctx, in, info, handler)
+func _NotifyHostService_Connect_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(NotifyHostServiceServer).Connect(&grpc.GenericServerStream[ConnectRequest, ConnectResponse]{ServerStream: stream})
 }
 
-func _NotifyService_Initialize_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(InitializeRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(NotifyServiceServer).Initialize(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: NotifyService_Initialize_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(NotifyServiceServer).Initialize(ctx, req.(*InitializeRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NotifyHostService_ConnectServer = grpc.BidiStreamingServer[ConnectRequest, ConnectResponse]
 
-func _NotifyService_Send_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(SendRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(NotifyServiceServer).Send(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: NotifyService_Send_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(NotifyServiceServer).Send(ctx, req.(*SendRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-// NotifyService_ServiceDesc is the grpc.ServiceDesc for NotifyService service.
+// NotifyHostService_ServiceDesc is the grpc.ServiceDesc for NotifyHostService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
-var NotifyService_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "tsigma.notify.v1.NotifyService",
-	HandlerType: (*NotifyServiceServer)(nil),
-	Methods: []grpc.MethodDesc{
+var NotifyHostService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "tsigma.notify.v1.NotifyHostService",
+	HandlerType: (*NotifyHostServiceServer)(nil),
+	Methods:     []grpc.MethodDesc{},
+	Streams: []grpc.StreamDesc{
 		{
-			MethodName: "Describe",
-			Handler:    _NotifyService_Describe_Handler,
-		},
-		{
-			MethodName: "Initialize",
-			Handler:    _NotifyService_Initialize_Handler,
-		},
-		{
-			MethodName: "Send",
-			Handler:    _NotifyService_Send_Handler,
+			StreamName:    "Connect",
+			Handler:       _NotifyHostService_Connect_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
 		},
 	},
-	Streams:  []grpc.StreamDesc{},
 	Metadata: "tsigma/notify/v1/notify.proto",
 }
