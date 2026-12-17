@@ -97,6 +97,8 @@ message ConnectRequest {
     MarkReport mark_report = 2;
     // A collection from one endpoint that failed.
     CollectFailure collect_failure = 3;
+    // One per Settings received, after applying or refusing it.
+    SettingsResult settings_result = 4;
   }
 }
 
@@ -109,7 +111,32 @@ message ConnectResponse {
     AssignmentChange assignment_change = 2;
     // A MarkReport the host did not apply.
     MarkRejected mark_rejected = 3;
+    // The plugin's settings, when its Hello declared a schema.
+    Settings settings = 4;
   }
+}
+
+// Settings is the plugin's operator-managed settings (ADR-0028). The host sends
+// it only to a plugin whose Hello declared a non-empty settings_schema: once
+// right after accepting Hello, with the stored values at their revision (on
+// every connection, so a restarted plugin catches up), and again after each
+// change an operator makes. The first revision, 1, holds the defaults the
+// schema declares. The host stores the values without interpreting them. A
+// method applies new settings between collections, never during one.
+message Settings {
+  google.protobuf.Struct values = 1;
+  // Increases with each change; a resend repeats the same revision.
+  uint64 revision = 2;
+}
+
+// SettingsResult answers one Settings. The plugin alone validates its settings.
+// With ok false it keeps the values it had and error says why, for the
+// operator; error must not repeat a secret value. The host ignores a result for
+// a revision older than the newest it sent.
+message SettingsResult {
+  uint64 revision = 1;
+  bool ok = 2;
+  string error = 3;
 }
 
 // ---- Method -> host --------------------------------------------------------
@@ -133,6 +160,12 @@ message Hello {
   string version = 4;
   // Marks collected but not yet reported, at most one per endpoint.
   repeated MarkReport held_marks = 5;
+  // A JSON Schema object, as JSON text, declaring the plugin's
+  // operator-managed settings (ADR-0028). Empty: the plugin has none, and the
+  // host never sends Settings. The host stores the schema, seeds revision 1
+  // from its properties' "default" values and renders an admin form from it;
+  // it does not validate values against it.
+  string settings_schema = 6;
 }
 
 // MarkReport is how far a method has collected from one endpoint. It is sent

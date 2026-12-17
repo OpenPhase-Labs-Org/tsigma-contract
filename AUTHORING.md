@@ -157,7 +157,29 @@ section 4. Whatever the signal, a method that stops loses nothing it has reporte
 the host holds every mark and reassigns the method's endpoints after a grace
 period. Report what has been acknowledged before you exit.
 
-## 9. Declaring yourself to a host
+## 9. Settings an operator can change
+
+If your plugin has knobs an operator should tune, such as a retry count, a request
+budget or a page size, declare them instead of reading flags (ADR-0028).
+
+1. **Put a JSON Schema in `Hello.settings_schema`**, as JSON text: an object whose
+   `properties` name each setting, with a `type`, a `default` and, where it helps,
+   `minimum`, `maximum`, `enum` and a `description`. The host draws the admin form
+   from it and seeds the first values (revision 1) from the defaults.
+2. **Expect a `Settings` message** right after Hello, on every connection, and again
+   whenever an operator changes the values. Each carries the values and a revision.
+3. **Validate the values yourself.** The host checks nothing. Reply with a
+   `SettingsResult` naming the revision: `ok` when you have applied the values, or
+   `ok: false` with an `error` the operator will read. On a refusal, keep the values
+   you had. Never repeat a secret value in `error`.
+4. **Apply at a safe point.** A method applies new settings between collections,
+   never during one.
+
+Leave `settings_schema` empty if you have no settings, and you will never be sent
+one. Settings that name a secret (a key containing `password`, `secret`, `token`
+or `api_key`) are kept sealed in the host's database and sent to you opened.
+
+## 10. Declaring yourself to a host
 
 The operator registers a plugin by issuing its token. That registration is
 host-specific and not part of this contract, but every host needs the same facts:
