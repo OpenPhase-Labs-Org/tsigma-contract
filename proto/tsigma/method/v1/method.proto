@@ -307,11 +307,10 @@ message HighWaterMark {
 // kind carries a free-form `connection` block, and what goes in it is defined
 // per sink kind. The contract does not enumerate those keys.
 //
-// [DESIGN-CHECK: file-header facts. Some formats carry a header with the
-// device's IP and MAC and the phases in use, which the host's integrity checks
-// compare against its records (controller replacement, configured phases).
-// Whether they travel as NATS headers, as their own message on the sink, or
-// otherwise is open. Do not pick.]
+// File-header facts - the device's IP and MAC and the phases in use, where a
+// format states them - travel as NATS headers on each event message
+// (Tsigma-Device-Ip, Tsigma-Device-Mac, Tsigma-Phases-In-Use; ADR-0022), never
+// as fields here.
 message Sink {
   oneof destination {
     JetStreamSink jetstream = 1;

@@ -32,6 +32,14 @@ decoder (`Tsigma-Decoder`), and the OpenPhase protocol version the batch is enco
 carries the reason (`Tsigma-Failure`). No header carries a software, firmware or build
 version - of the method, its decoder, or the controller.
 
+**Device facts** a format's own header states travel in NATS headers on each event
+message, only when known: the device's IP address (`Tsigma-Device-Ip`), its 48-bit MAC
+address, upper-case and colon-separated (`Tsigma-Device-Mac`), and the phases it has in
+use, ascending and comma-separated (`Tsigma-Phases-In-Use`, e.g. `2,4,6,8`). When one
+collection reads several files, the newest file's header is sent. A value that does not
+parse is left out. The host compares them with its records (controller replacement,
+configured phases); a subscriber may ignore them.
+
 ## Rationale
 
 - The method already holds the decoded events; sending them through the host to reach
@@ -42,6 +50,10 @@ version - of the method, its decoder, or the controller.
   leave the method, so no subscriber has to know a format's time convention.
 - Provenance names who produced a batch and how it is encoded. A build version would
   tie stored data to release numbers that mean nothing to a reader of the data.
+- Device facts travel with the events because a producer with no host connection - a
+  sidecar, a native controller, another agency's shared stream - has nowhere else to put
+  them, and integrity checks run where events are consumed
+  ([0014](0014-integrity-spine-ownership.md)). Headers keep the event payload unchanged.
 
 ## Consequences
 
@@ -51,9 +63,8 @@ version - of the method, its decoder, or the controller.
 - Validation runs where events are consumed, not between decode and publish. A
   subscriber other than the host receives events unvalidated
   ([0014](0014-integrity-spine-ownership.md)).
-- Open: whether the host assigns subjects, the shape of the host sink, and how
-  file-header facts the host's integrity checks compare against (device IP and MAC,
-  phases in use) reach it. All three are marked `[DESIGN-CHECK]` in `method.proto`.
+- Open: whether the host assigns subjects, and the shape of the host sink. Both are
+  marked `[DESIGN-CHECK]` in `method.proto`.
 - Related: [0014](0014-integrity-spine-ownership.md),
   [0021](0021-a-method-collects-and-decodes.md),
   [0023](0023-a-method-is-assigned-its-devices-over-one-stream.md),
