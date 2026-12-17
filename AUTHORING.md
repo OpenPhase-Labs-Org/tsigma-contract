@@ -78,6 +78,10 @@ One `Connect` stream carries everything.
   the events, or a `CollectFailure` if the collection failed.
 - **`MarkRejected`** means the host did not apply a report. Reset that endpoint's
   mark to the host's last one and carry on; the stream stays open.
+- **`CollectNow`** asks a polling method to collect one assigned endpoint once, as
+  soon as a collection slot is free, outside its schedule. Report the result as usual.
+  If that endpoint is already being collected, that collection is the answer. Leave
+  the schedule as it is. Ignore it for an endpoint you are not assigned.
 
 **Metric.** One `Connect` stream: send `Hello` (id, events wanted, reports), receive
 `Start`, then committed batches (Ack a position after its final part) and
@@ -219,6 +223,8 @@ loop forever:
         if m.mark_rejected:
             id = m.mark_rejected.device_id
             marks[id] = endpoints[id].high_water_mark
+        if m.collect_now and m.collect_now.device_id in endpoints:
+            collect_soon(endpoints[m.collect_now.device_id])   # once; not twice at a time
 
     every ep.poll_interval, for each ep in endpoints:
         try:

@@ -34,8 +34,9 @@
 //     whose events the sink has acknowledged, and a CollectFailure for each
 //     collection that fails.
 //   - Host -> method: one FullAssignment after Hello, then an AssignmentChange
-//     whenever the assignment changes, and a MarkRejected for any MarkReport
-//     it did not apply.
+//     whenever the assignment changes, a MarkRejected for any MarkReport
+//     it did not apply, and a CollectNow when an operator asks for a device's
+//     data sooner than its schedule.
 // The open stream is the method's liveness: the host notices a method that is
 // gone when its stream drops, and reassigns its devices after a grace period.
 //
@@ -113,7 +114,19 @@ message ConnectResponse {
     MarkRejected mark_rejected = 3;
     // The plugin's settings, when its Hello declared a schema.
     Settings settings = 4;
+    // Collect one assigned device now, outside its schedule (ADR-0029).
+    CollectNow collect_now = 5;
   }
+}
+
+// CollectNow asks a POLLING method to collect one device once, as soon as a
+// collection slot is free, from the mark it holds (ADR-0029). The result is the
+// ordinary MarkReport or CollectFailure. If a collection of the device is
+// already running, that collection answers the request; no second one starts.
+// The device's schedule is unchanged. A method ignores CollectNow for a device
+// it is not assigned; a LISTENER or EVENT_DRIVEN method ignores every one.
+message CollectNow {
+  string device_id = 1;
 }
 
 // Settings is the plugin's operator-managed settings (ADR-0028). The host sends
