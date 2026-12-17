@@ -34,8 +34,9 @@
 //     whose events the sink has acknowledged, and a CollectFailure for each
 //     collection that fails.
 //   - Host -> method: one FullAssignment after Hello, then an AssignmentChange
-//     whenever the assignment changes, and a MarkRejected for any MarkReport
-//     it did not apply.
+//     whenever the assignment changes, a MarkRejected for any MarkReport
+//     it did not apply, and a CollectNow when an operator asks for a device's
+//     data sooner than its schedule.
 // The open stream is the method's liveness: the host notices a method that is
 // gone when its stream drops, and reassigns its devices after a grace period.
 //

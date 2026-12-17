@@ -34,8 +34,9 @@
 //     whose events the sink has acknowledged, and a CollectFailure for each
 //     collection that fails.
 //   - Host -> method: one FullAssignment after Hello, then an AssignmentChange
-//     whenever the assignment changes, and a MarkRejected for any MarkReport
-//     it did not apply.
+//     whenever the assignment changes, a MarkRejected for any MarkReport
+//     it did not apply, and a CollectNow when an operator asks for a device's
+//     data sooner than its schedule.
 // The open stream is the method's liveness: the host notices a method that is
 // gone when its stream drops, and reassigns its devices after a grace period.
 //
@@ -328,6 +329,7 @@ type ConnectResponse struct {
 	//	*ConnectResponse_AssignmentChange
 	//	*ConnectResponse_MarkRejected
 	//	*ConnectResponse_Settings
+	//	*ConnectResponse_CollectNow
 	Payload       isConnectResponse_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -406,6 +408,15 @@ func (x *ConnectResponse) GetSettings() *Settings {
 	return nil
 }
 
+func (x *ConnectResponse) GetCollectNow() *CollectNow {
+	if x != nil {
+		if x, ok := x.Payload.(*ConnectResponse_CollectNow); ok {
+			return x.CollectNow
+		}
+	}
+	return nil
+}
+
 type isConnectResponse_Payload interface {
 	isConnectResponse_Payload()
 }
@@ -430,6 +441,11 @@ type ConnectResponse_Settings struct {
 	Settings *Settings `protobuf:"bytes,4,opt,name=settings,proto3,oneof"`
 }
 
+type ConnectResponse_CollectNow struct {
+	// Collect one assigned device now, outside its schedule (ADR-0029).
+	CollectNow *CollectNow `protobuf:"bytes,5,opt,name=collect_now,json=collectNow,proto3,oneof"`
+}
+
 func (*ConnectResponse_FullAssignment) isConnectResponse_Payload() {}
 
 func (*ConnectResponse_AssignmentChange) isConnectResponse_Payload() {}
@@ -437,6 +453,58 @@ func (*ConnectResponse_AssignmentChange) isConnectResponse_Payload() {}
 func (*ConnectResponse_MarkRejected) isConnectResponse_Payload() {}
 
 func (*ConnectResponse_Settings) isConnectResponse_Payload() {}
+
+func (*ConnectResponse_CollectNow) isConnectResponse_Payload() {}
+
+// CollectNow asks a POLLING method to collect one device once, as soon as a
+// collection slot is free, from the mark it holds (ADR-0029). The result is the
+// ordinary MarkReport or CollectFailure. If a collection of the device is
+// already running, that collection answers the request; no second one starts.
+// The device's schedule is unchanged. A method ignores CollectNow for a device
+// it is not assigned; a LISTENER or EVENT_DRIVEN method ignores every one.
+type CollectNow struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	DeviceId      string                 `protobuf:"bytes,1,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CollectNow) Reset() {
+	*x = CollectNow{}
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CollectNow) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CollectNow) ProtoMessage() {}
+
+func (x *CollectNow) ProtoReflect() protoreflect.Message {
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CollectNow.ProtoReflect.Descriptor instead.
+func (*CollectNow) Descriptor() ([]byte, []int) {
+	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *CollectNow) GetDeviceId() string {
+	if x != nil {
+		return x.DeviceId
+	}
+	return ""
+}
 
 // Settings is the plugin's operator-managed settings (ADR-0028). The host sends
 // it only to a plugin whose Hello declared a non-empty settings_schema: once
@@ -456,7 +524,7 @@ type Settings struct {
 
 func (x *Settings) Reset() {
 	*x = Settings{}
-	mi := &file_tsigma_method_v1_method_proto_msgTypes[2]
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -468,7 +536,7 @@ func (x *Settings) String() string {
 func (*Settings) ProtoMessage() {}
 
 func (x *Settings) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_method_v1_method_proto_msgTypes[2]
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -481,7 +549,7 @@ func (x *Settings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Settings.ProtoReflect.Descriptor instead.
 func (*Settings) Descriptor() ([]byte, []int) {
-	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{2}
+	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Settings) GetValues() *structpb.Struct {
@@ -513,7 +581,7 @@ type SettingsResult struct {
 
 func (x *SettingsResult) Reset() {
 	*x = SettingsResult{}
-	mi := &file_tsigma_method_v1_method_proto_msgTypes[3]
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -525,7 +593,7 @@ func (x *SettingsResult) String() string {
 func (*SettingsResult) ProtoMessage() {}
 
 func (x *SettingsResult) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_method_v1_method_proto_msgTypes[3]
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -538,7 +606,7 @@ func (x *SettingsResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SettingsResult.ProtoReflect.Descriptor instead.
 func (*SettingsResult) Descriptor() ([]byte, []int) {
-	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{3}
+	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *SettingsResult) GetRevision() uint64 {
@@ -594,7 +662,7 @@ type Hello struct {
 
 func (x *Hello) Reset() {
 	*x = Hello{}
-	mi := &file_tsigma_method_v1_method_proto_msgTypes[4]
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -606,7 +674,7 @@ func (x *Hello) String() string {
 func (*Hello) ProtoMessage() {}
 
 func (x *Hello) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_method_v1_method_proto_msgTypes[4]
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -619,7 +687,7 @@ func (x *Hello) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Hello.ProtoReflect.Descriptor instead.
 func (*Hello) Descriptor() ([]byte, []int) {
-	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{4}
+	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Hello) GetMethodId() string {
@@ -676,7 +744,7 @@ type MarkReport struct {
 
 func (x *MarkReport) Reset() {
 	*x = MarkReport{}
-	mi := &file_tsigma_method_v1_method_proto_msgTypes[5]
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -688,7 +756,7 @@ func (x *MarkReport) String() string {
 func (*MarkReport) ProtoMessage() {}
 
 func (x *MarkReport) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_method_v1_method_proto_msgTypes[5]
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -701,7 +769,7 @@ func (x *MarkReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkReport.ProtoReflect.Descriptor instead.
 func (*MarkReport) Descriptor() ([]byte, []int) {
-	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{5}
+	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *MarkReport) GetDeviceId() string {
@@ -734,7 +802,7 @@ type CollectFailure struct {
 
 func (x *CollectFailure) Reset() {
 	*x = CollectFailure{}
-	mi := &file_tsigma_method_v1_method_proto_msgTypes[6]
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -746,7 +814,7 @@ func (x *CollectFailure) String() string {
 func (*CollectFailure) ProtoMessage() {}
 
 func (x *CollectFailure) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_method_v1_method_proto_msgTypes[6]
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -759,7 +827,7 @@ func (x *CollectFailure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CollectFailure.ProtoReflect.Descriptor instead.
 func (*CollectFailure) Descriptor() ([]byte, []int) {
-	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{6}
+	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *CollectFailure) GetDeviceId() string {
@@ -801,7 +869,7 @@ type FullAssignment struct {
 
 func (x *FullAssignment) Reset() {
 	*x = FullAssignment{}
-	mi := &file_tsigma_method_v1_method_proto_msgTypes[7]
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -813,7 +881,7 @@ func (x *FullAssignment) String() string {
 func (*FullAssignment) ProtoMessage() {}
 
 func (x *FullAssignment) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_method_v1_method_proto_msgTypes[7]
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -826,7 +894,7 @@ func (x *FullAssignment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FullAssignment.ProtoReflect.Descriptor instead.
 func (*FullAssignment) Descriptor() ([]byte, []int) {
-	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{7}
+	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *FullAssignment) GetEndpoints() []*Endpoint {
@@ -862,7 +930,7 @@ type AssignmentChange struct {
 
 func (x *AssignmentChange) Reset() {
 	*x = AssignmentChange{}
-	mi := &file_tsigma_method_v1_method_proto_msgTypes[8]
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -874,7 +942,7 @@ func (x *AssignmentChange) String() string {
 func (*AssignmentChange) ProtoMessage() {}
 
 func (x *AssignmentChange) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_method_v1_method_proto_msgTypes[8]
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -887,7 +955,7 @@ func (x *AssignmentChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssignmentChange.ProtoReflect.Descriptor instead.
 func (*AssignmentChange) Descriptor() ([]byte, []int) {
-	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{8}
+	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *AssignmentChange) GetUpserted() []*Endpoint {
@@ -915,7 +983,7 @@ type MarkRejected struct {
 
 func (x *MarkRejected) Reset() {
 	*x = MarkRejected{}
-	mi := &file_tsigma_method_v1_method_proto_msgTypes[9]
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -927,7 +995,7 @@ func (x *MarkRejected) String() string {
 func (*MarkRejected) ProtoMessage() {}
 
 func (x *MarkRejected) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_method_v1_method_proto_msgTypes[9]
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -940,7 +1008,7 @@ func (x *MarkRejected) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkRejected.ProtoReflect.Descriptor instead.
 func (*MarkRejected) Descriptor() ([]byte, []int) {
-	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{9}
+	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *MarkRejected) GetDeviceId() string {
@@ -990,7 +1058,7 @@ type Endpoint struct {
 
 func (x *Endpoint) Reset() {
 	*x = Endpoint{}
-	mi := &file_tsigma_method_v1_method_proto_msgTypes[10]
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1002,7 +1070,7 @@ func (x *Endpoint) String() string {
 func (*Endpoint) ProtoMessage() {}
 
 func (x *Endpoint) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_method_v1_method_proto_msgTypes[10]
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1015,7 +1083,7 @@ func (x *Endpoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Endpoint.ProtoReflect.Descriptor instead.
 func (*Endpoint) Descriptor() ([]byte, []int) {
-	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{10}
+	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Endpoint) GetDeviceId() string {
@@ -1097,7 +1165,7 @@ type HighWaterMark struct {
 
 func (x *HighWaterMark) Reset() {
 	*x = HighWaterMark{}
-	mi := &file_tsigma_method_v1_method_proto_msgTypes[11]
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1109,7 +1177,7 @@ func (x *HighWaterMark) String() string {
 func (*HighWaterMark) ProtoMessage() {}
 
 func (x *HighWaterMark) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_method_v1_method_proto_msgTypes[11]
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1122,7 +1190,7 @@ func (x *HighWaterMark) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HighWaterMark.ProtoReflect.Descriptor instead.
 func (*HighWaterMark) Descriptor() ([]byte, []int) {
-	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{11}
+	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *HighWaterMark) GetLastFilename() string {
@@ -1193,7 +1261,7 @@ type Sink struct {
 
 func (x *Sink) Reset() {
 	*x = Sink{}
-	mi := &file_tsigma_method_v1_method_proto_msgTypes[12]
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1205,7 +1273,7 @@ func (x *Sink) String() string {
 func (*Sink) ProtoMessage() {}
 
 func (x *Sink) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_method_v1_method_proto_msgTypes[12]
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1218,7 +1286,7 @@ func (x *Sink) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Sink.ProtoReflect.Descriptor instead.
 func (*Sink) Descriptor() ([]byte, []int) {
-	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{12}
+	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Sink) GetDestination() isSink_Destination {
@@ -1287,7 +1355,7 @@ type JetStreamSink struct {
 
 func (x *JetStreamSink) Reset() {
 	*x = JetStreamSink{}
-	mi := &file_tsigma_method_v1_method_proto_msgTypes[13]
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1299,7 +1367,7 @@ func (x *JetStreamSink) String() string {
 func (*JetStreamSink) ProtoMessage() {}
 
 func (x *JetStreamSink) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_method_v1_method_proto_msgTypes[13]
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1312,7 +1380,7 @@ func (x *JetStreamSink) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JetStreamSink.ProtoReflect.Descriptor instead.
 func (*JetStreamSink) Descriptor() ([]byte, []int) {
-	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{13}
+	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *JetStreamSink) GetConnection() *structpb.Struct {
@@ -1338,7 +1406,7 @@ type HostSink struct {
 
 func (x *HostSink) Reset() {
 	*x = HostSink{}
-	mi := &file_tsigma_method_v1_method_proto_msgTypes[14]
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1350,7 +1418,7 @@ func (x *HostSink) String() string {
 func (*HostSink) ProtoMessage() {}
 
 func (x *HostSink) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_method_v1_method_proto_msgTypes[14]
+	mi := &file_tsigma_method_v1_method_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1363,7 +1431,7 @@ func (x *HostSink) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostSink.ProtoReflect.Descriptor instead.
 func (*HostSink) Descriptor() ([]byte, []int) {
-	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{14}
+	return file_tsigma_method_v1_method_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *HostSink) GetConnection() *structpb.Struct {
@@ -1384,13 +1452,18 @@ const file_tsigma_method_v1_method_proto_rawDesc = "" +
 	"markReport\x12K\n" +
 	"\x0fcollect_failure\x18\x03 \x01(\v2 .tsigma.method.v1.CollectFailureH\x00R\x0ecollectFailure\x12K\n" +
 	"\x0fsettings_result\x18\x04 \x01(\v2 .tsigma.method.v1.SettingsResultH\x00R\x0esettingsResultB\t\n" +
-	"\apayload\"\xbd\x02\n" +
+	"\apayload\"\xfe\x02\n" +
 	"\x0fConnectResponse\x12K\n" +
 	"\x0ffull_assignment\x18\x01 \x01(\v2 .tsigma.method.v1.FullAssignmentH\x00R\x0efullAssignment\x12Q\n" +
 	"\x11assignment_change\x18\x02 \x01(\v2\".tsigma.method.v1.AssignmentChangeH\x00R\x10assignmentChange\x12E\n" +
 	"\rmark_rejected\x18\x03 \x01(\v2\x1e.tsigma.method.v1.MarkRejectedH\x00R\fmarkRejected\x128\n" +
-	"\bsettings\x18\x04 \x01(\v2\x1a.tsigma.method.v1.SettingsH\x00R\bsettingsB\t\n" +
-	"\apayload\"W\n" +
+	"\bsettings\x18\x04 \x01(\v2\x1a.tsigma.method.v1.SettingsH\x00R\bsettings\x12?\n" +
+	"\vcollect_now\x18\x05 \x01(\v2\x1c.tsigma.method.v1.CollectNowH\x00R\n" +
+	"collectNowB\t\n" +
+	"\apayload\")\n" +
+	"\n" +
+	"CollectNow\x12\x1b\n" +
+	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\"W\n" +
 	"\bSettings\x12/\n" +
 	"\x06values\x18\x01 \x01(\v2\x17.google.protobuf.StructR\x06values\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\x04R\brevision\"R\n" +
@@ -1480,66 +1553,68 @@ func file_tsigma_method_v1_method_proto_rawDescGZIP() []byte {
 }
 
 var file_tsigma_method_v1_method_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_tsigma_method_v1_method_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_tsigma_method_v1_method_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_tsigma_method_v1_method_proto_goTypes = []any{
 	(ExecutionMode)(0),            // 0: tsigma.method.v1.ExecutionMode
 	(DeviceType)(0),               // 1: tsigma.method.v1.DeviceType
 	(*ConnectRequest)(nil),        // 2: tsigma.method.v1.ConnectRequest
 	(*ConnectResponse)(nil),       // 3: tsigma.method.v1.ConnectResponse
-	(*Settings)(nil),              // 4: tsigma.method.v1.Settings
-	(*SettingsResult)(nil),        // 5: tsigma.method.v1.SettingsResult
-	(*Hello)(nil),                 // 6: tsigma.method.v1.Hello
-	(*MarkReport)(nil),            // 7: tsigma.method.v1.MarkReport
-	(*CollectFailure)(nil),        // 8: tsigma.method.v1.CollectFailure
-	(*FullAssignment)(nil),        // 9: tsigma.method.v1.FullAssignment
-	(*AssignmentChange)(nil),      // 10: tsigma.method.v1.AssignmentChange
-	(*MarkRejected)(nil),          // 11: tsigma.method.v1.MarkRejected
-	(*Endpoint)(nil),              // 12: tsigma.method.v1.Endpoint
-	(*HighWaterMark)(nil),         // 13: tsigma.method.v1.HighWaterMark
-	(*Sink)(nil),                  // 14: tsigma.method.v1.Sink
-	(*JetStreamSink)(nil),         // 15: tsigma.method.v1.JetStreamSink
-	(*HostSink)(nil),              // 16: tsigma.method.v1.HostSink
-	(*structpb.Struct)(nil),       // 17: google.protobuf.Struct
-	(*timestamppb.Timestamp)(nil), // 18: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),   // 19: google.protobuf.Duration
+	(*CollectNow)(nil),            // 4: tsigma.method.v1.CollectNow
+	(*Settings)(nil),              // 5: tsigma.method.v1.Settings
+	(*SettingsResult)(nil),        // 6: tsigma.method.v1.SettingsResult
+	(*Hello)(nil),                 // 7: tsigma.method.v1.Hello
+	(*MarkReport)(nil),            // 8: tsigma.method.v1.MarkReport
+	(*CollectFailure)(nil),        // 9: tsigma.method.v1.CollectFailure
+	(*FullAssignment)(nil),        // 10: tsigma.method.v1.FullAssignment
+	(*AssignmentChange)(nil),      // 11: tsigma.method.v1.AssignmentChange
+	(*MarkRejected)(nil),          // 12: tsigma.method.v1.MarkRejected
+	(*Endpoint)(nil),              // 13: tsigma.method.v1.Endpoint
+	(*HighWaterMark)(nil),         // 14: tsigma.method.v1.HighWaterMark
+	(*Sink)(nil),                  // 15: tsigma.method.v1.Sink
+	(*JetStreamSink)(nil),         // 16: tsigma.method.v1.JetStreamSink
+	(*HostSink)(nil),              // 17: tsigma.method.v1.HostSink
+	(*structpb.Struct)(nil),       // 18: google.protobuf.Struct
+	(*timestamppb.Timestamp)(nil), // 19: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),   // 20: google.protobuf.Duration
 }
 var file_tsigma_method_v1_method_proto_depIdxs = []int32{
-	6,  // 0: tsigma.method.v1.ConnectRequest.hello:type_name -> tsigma.method.v1.Hello
-	7,  // 1: tsigma.method.v1.ConnectRequest.mark_report:type_name -> tsigma.method.v1.MarkReport
-	8,  // 2: tsigma.method.v1.ConnectRequest.collect_failure:type_name -> tsigma.method.v1.CollectFailure
-	5,  // 3: tsigma.method.v1.ConnectRequest.settings_result:type_name -> tsigma.method.v1.SettingsResult
-	9,  // 4: tsigma.method.v1.ConnectResponse.full_assignment:type_name -> tsigma.method.v1.FullAssignment
-	10, // 5: tsigma.method.v1.ConnectResponse.assignment_change:type_name -> tsigma.method.v1.AssignmentChange
-	11, // 6: tsigma.method.v1.ConnectResponse.mark_rejected:type_name -> tsigma.method.v1.MarkRejected
-	4,  // 7: tsigma.method.v1.ConnectResponse.settings:type_name -> tsigma.method.v1.Settings
-	17, // 8: tsigma.method.v1.Settings.values:type_name -> google.protobuf.Struct
-	0,  // 9: tsigma.method.v1.Hello.execution_mode:type_name -> tsigma.method.v1.ExecutionMode
-	7,  // 10: tsigma.method.v1.Hello.held_marks:type_name -> tsigma.method.v1.MarkReport
-	13, // 11: tsigma.method.v1.MarkReport.mark:type_name -> tsigma.method.v1.HighWaterMark
-	18, // 12: tsigma.method.v1.CollectFailure.at:type_name -> google.protobuf.Timestamp
-	12, // 13: tsigma.method.v1.FullAssignment.endpoints:type_name -> tsigma.method.v1.Endpoint
-	14, // 14: tsigma.method.v1.FullAssignment.sink:type_name -> tsigma.method.v1.Sink
-	17, // 15: tsigma.method.v1.FullAssignment.listener_config:type_name -> google.protobuf.Struct
-	12, // 16: tsigma.method.v1.AssignmentChange.upserted:type_name -> tsigma.method.v1.Endpoint
-	17, // 17: tsigma.method.v1.Endpoint.config:type_name -> google.protobuf.Struct
-	1,  // 18: tsigma.method.v1.Endpoint.device_type:type_name -> tsigma.method.v1.DeviceType
-	13, // 19: tsigma.method.v1.Endpoint.high_water_mark:type_name -> tsigma.method.v1.HighWaterMark
-	19, // 20: tsigma.method.v1.Endpoint.poll_interval:type_name -> google.protobuf.Duration
-	19, // 21: tsigma.method.v1.Endpoint.poll_timeout:type_name -> google.protobuf.Duration
-	18, // 22: tsigma.method.v1.HighWaterMark.last_file_mtime:type_name -> google.protobuf.Timestamp
-	18, // 23: tsigma.method.v1.HighWaterMark.last_event_timestamp:type_name -> google.protobuf.Timestamp
-	18, // 24: tsigma.method.v1.HighWaterMark.last_successful_poll:type_name -> google.protobuf.Timestamp
-	15, // 25: tsigma.method.v1.Sink.jetstream:type_name -> tsigma.method.v1.JetStreamSink
-	16, // 26: tsigma.method.v1.Sink.host:type_name -> tsigma.method.v1.HostSink
-	17, // 27: tsigma.method.v1.JetStreamSink.connection:type_name -> google.protobuf.Struct
-	17, // 28: tsigma.method.v1.HostSink.connection:type_name -> google.protobuf.Struct
-	2,  // 29: tsigma.method.v1.MethodService.Connect:input_type -> tsigma.method.v1.ConnectRequest
-	3,  // 30: tsigma.method.v1.MethodService.Connect:output_type -> tsigma.method.v1.ConnectResponse
-	30, // [30:31] is the sub-list for method output_type
-	29, // [29:30] is the sub-list for method input_type
-	29, // [29:29] is the sub-list for extension type_name
-	29, // [29:29] is the sub-list for extension extendee
-	0,  // [0:29] is the sub-list for field type_name
+	7,  // 0: tsigma.method.v1.ConnectRequest.hello:type_name -> tsigma.method.v1.Hello
+	8,  // 1: tsigma.method.v1.ConnectRequest.mark_report:type_name -> tsigma.method.v1.MarkReport
+	9,  // 2: tsigma.method.v1.ConnectRequest.collect_failure:type_name -> tsigma.method.v1.CollectFailure
+	6,  // 3: tsigma.method.v1.ConnectRequest.settings_result:type_name -> tsigma.method.v1.SettingsResult
+	10, // 4: tsigma.method.v1.ConnectResponse.full_assignment:type_name -> tsigma.method.v1.FullAssignment
+	11, // 5: tsigma.method.v1.ConnectResponse.assignment_change:type_name -> tsigma.method.v1.AssignmentChange
+	12, // 6: tsigma.method.v1.ConnectResponse.mark_rejected:type_name -> tsigma.method.v1.MarkRejected
+	5,  // 7: tsigma.method.v1.ConnectResponse.settings:type_name -> tsigma.method.v1.Settings
+	4,  // 8: tsigma.method.v1.ConnectResponse.collect_now:type_name -> tsigma.method.v1.CollectNow
+	18, // 9: tsigma.method.v1.Settings.values:type_name -> google.protobuf.Struct
+	0,  // 10: tsigma.method.v1.Hello.execution_mode:type_name -> tsigma.method.v1.ExecutionMode
+	8,  // 11: tsigma.method.v1.Hello.held_marks:type_name -> tsigma.method.v1.MarkReport
+	14, // 12: tsigma.method.v1.MarkReport.mark:type_name -> tsigma.method.v1.HighWaterMark
+	19, // 13: tsigma.method.v1.CollectFailure.at:type_name -> google.protobuf.Timestamp
+	13, // 14: tsigma.method.v1.FullAssignment.endpoints:type_name -> tsigma.method.v1.Endpoint
+	15, // 15: tsigma.method.v1.FullAssignment.sink:type_name -> tsigma.method.v1.Sink
+	18, // 16: tsigma.method.v1.FullAssignment.listener_config:type_name -> google.protobuf.Struct
+	13, // 17: tsigma.method.v1.AssignmentChange.upserted:type_name -> tsigma.method.v1.Endpoint
+	18, // 18: tsigma.method.v1.Endpoint.config:type_name -> google.protobuf.Struct
+	1,  // 19: tsigma.method.v1.Endpoint.device_type:type_name -> tsigma.method.v1.DeviceType
+	14, // 20: tsigma.method.v1.Endpoint.high_water_mark:type_name -> tsigma.method.v1.HighWaterMark
+	20, // 21: tsigma.method.v1.Endpoint.poll_interval:type_name -> google.protobuf.Duration
+	20, // 22: tsigma.method.v1.Endpoint.poll_timeout:type_name -> google.protobuf.Duration
+	19, // 23: tsigma.method.v1.HighWaterMark.last_file_mtime:type_name -> google.protobuf.Timestamp
+	19, // 24: tsigma.method.v1.HighWaterMark.last_event_timestamp:type_name -> google.protobuf.Timestamp
+	19, // 25: tsigma.method.v1.HighWaterMark.last_successful_poll:type_name -> google.protobuf.Timestamp
+	16, // 26: tsigma.method.v1.Sink.jetstream:type_name -> tsigma.method.v1.JetStreamSink
+	17, // 27: tsigma.method.v1.Sink.host:type_name -> tsigma.method.v1.HostSink
+	18, // 28: tsigma.method.v1.JetStreamSink.connection:type_name -> google.protobuf.Struct
+	18, // 29: tsigma.method.v1.HostSink.connection:type_name -> google.protobuf.Struct
+	2,  // 30: tsigma.method.v1.MethodService.Connect:input_type -> tsigma.method.v1.ConnectRequest
+	3,  // 31: tsigma.method.v1.MethodService.Connect:output_type -> tsigma.method.v1.ConnectResponse
+	31, // [31:32] is the sub-list for method output_type
+	30, // [30:31] is the sub-list for method input_type
+	30, // [30:30] is the sub-list for extension type_name
+	30, // [30:30] is the sub-list for extension extendee
+	0,  // [0:30] is the sub-list for field type_name
 }
 
 func init() { file_tsigma_method_v1_method_proto_init() }
@@ -1558,9 +1633,10 @@ func file_tsigma_method_v1_method_proto_init() {
 		(*ConnectResponse_AssignmentChange)(nil),
 		(*ConnectResponse_MarkRejected)(nil),
 		(*ConnectResponse_Settings)(nil),
+		(*ConnectResponse_CollectNow)(nil),
 	}
-	file_tsigma_method_v1_method_proto_msgTypes[11].OneofWrappers = []any{}
-	file_tsigma_method_v1_method_proto_msgTypes[12].OneofWrappers = []any{
+	file_tsigma_method_v1_method_proto_msgTypes[12].OneofWrappers = []any{}
+	file_tsigma_method_v1_method_proto_msgTypes[13].OneofWrappers = []any{
 		(*Sink_Jetstream)(nil),
 		(*Sink_Host)(nil),
 	}
@@ -1570,7 +1646,7 @@ func file_tsigma_method_v1_method_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_tsigma_method_v1_method_proto_rawDesc), len(file_tsigma_method_v1_method_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   15,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
