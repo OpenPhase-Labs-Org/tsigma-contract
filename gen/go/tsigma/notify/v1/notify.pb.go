@@ -134,6 +134,7 @@ type ConnectRequest struct {
 	//
 	//	*ConnectRequest_Hello
 	//	*ConnectRequest_Result
+	//	*ConnectRequest_SettingsResult
 	Payload       isConnectRequest_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -194,6 +195,15 @@ func (x *ConnectRequest) GetResult() *Result {
 	return nil
 }
 
+func (x *ConnectRequest) GetSettingsResult() *SettingsResult {
+	if x != nil {
+		if x, ok := x.Payload.(*ConnectRequest_SettingsResult); ok {
+			return x.SettingsResult
+		}
+	}
+	return nil
+}
+
 type isConnectRequest_Payload interface {
 	isConnectRequest_Payload()
 }
@@ -208,9 +218,16 @@ type ConnectRequest_Result struct {
 	Result *Result `protobuf:"bytes,2,opt,name=result,proto3,oneof"`
 }
 
+type ConnectRequest_SettingsResult struct {
+	// One per Settings received, after applying or refusing it.
+	SettingsResult *SettingsResult `protobuf:"bytes,3,opt,name=settings_result,json=settingsResult,proto3,oneof"`
+}
+
 func (*ConnectRequest_Hello) isConnectRequest_Payload() {}
 
 func (*ConnectRequest_Result) isConnectRequest_Payload() {}
+
+func (*ConnectRequest_SettingsResult) isConnectRequest_Payload() {}
 
 // ConnectResponse is one message from the host on the Connect stream.
 type ConnectResponse struct {
@@ -218,6 +235,7 @@ type ConnectResponse struct {
 	// Types that are valid to be assigned to Payload:
 	//
 	//	*ConnectResponse_Notification
+	//	*ConnectResponse_Settings
 	Payload       isConnectResponse_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -269,6 +287,15 @@ func (x *ConnectResponse) GetNotification() *Notification {
 	return nil
 }
 
+func (x *ConnectResponse) GetSettings() *Settings {
+	if x != nil {
+		if x, ok := x.Payload.(*ConnectResponse_Settings); ok {
+			return x.Settings
+		}
+	}
+	return nil
+}
+
 type isConnectResponse_Payload interface {
 	isConnectResponse_Payload()
 }
@@ -277,7 +304,137 @@ type ConnectResponse_Notification struct {
 	Notification *Notification `protobuf:"bytes,1,opt,name=notification,proto3,oneof"`
 }
 
+type ConnectResponse_Settings struct {
+	// The plugin's settings, when its Hello declared a schema.
+	Settings *Settings `protobuf:"bytes,2,opt,name=settings,proto3,oneof"`
+}
+
 func (*ConnectResponse_Notification) isConnectResponse_Payload() {}
+
+func (*ConnectResponse_Settings) isConnectResponse_Payload() {}
+
+// Settings is the plugin's operator-managed settings (ADR-0028). The host sends
+// it only to a plugin whose Hello declared a non-empty settings_schema: once
+// right after accepting Hello, with the stored values at their revision (on
+// every connection, so a restarted plugin catches up), and again after each
+// change an operator makes. The first revision, 1, holds the defaults the
+// schema declares. The host stores the values without interpreting them.
+type Settings struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Values *structpb.Struct       `protobuf:"bytes,1,opt,name=values,proto3" json:"values,omitempty"`
+	// Increases with each change; a resend repeats the same revision.
+	Revision      uint64 `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Settings) Reset() {
+	*x = Settings{}
+	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Settings) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Settings) ProtoMessage() {}
+
+func (x *Settings) ProtoReflect() protoreflect.Message {
+	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Settings.ProtoReflect.Descriptor instead.
+func (*Settings) Descriptor() ([]byte, []int) {
+	return file_tsigma_notify_v1_notify_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *Settings) GetValues() *structpb.Struct {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
+func (x *Settings) GetRevision() uint64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+// SettingsResult answers one Settings. The plugin alone validates its settings.
+// With ok false it keeps the values it had and error says why, for the
+// operator; error must not repeat a secret value. The host ignores a result for
+// a revision older than the newest it sent.
+type SettingsResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Revision      uint64                 `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`
+	Ok            bool                   `protobuf:"varint,2,opt,name=ok,proto3" json:"ok,omitempty"`
+	Error         string                 `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SettingsResult) Reset() {
+	*x = SettingsResult{}
+	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SettingsResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SettingsResult) ProtoMessage() {}
+
+func (x *SettingsResult) ProtoReflect() protoreflect.Message {
+	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SettingsResult.ProtoReflect.Descriptor instead.
+func (*SettingsResult) Descriptor() ([]byte, []int) {
+	return file_tsigma_notify_v1_notify_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *SettingsResult) GetRevision() uint64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+func (x *SettingsResult) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *SettingsResult) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
 
 // Hello describes the plugin.
 type Hello struct {
@@ -289,14 +446,20 @@ type Hello struct {
 	// Version of this plugin build, for the host's logs.
 	Version string `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`
 	// The lowest severity this plugin is sent. UNSPECIFIED means WARNING.
-	MinSeverity   Severity `protobuf:"varint,4,opt,name=min_severity,json=minSeverity,proto3,enum=tsigma.notify.v1.Severity" json:"min_severity,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	MinSeverity Severity `protobuf:"varint,4,opt,name=min_severity,json=minSeverity,proto3,enum=tsigma.notify.v1.Severity" json:"min_severity,omitempty"`
+	// A JSON Schema object, as JSON text, declaring the plugin's
+	// operator-managed settings (ADR-0028). Empty: the plugin has none, and the
+	// host never sends Settings. The host stores the schema, seeds revision 1
+	// from its properties' "default" values and renders an admin form from it;
+	// it does not validate values against it.
+	SettingsSchema string `protobuf:"bytes,5,opt,name=settings_schema,json=settingsSchema,proto3" json:"settings_schema,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Hello) Reset() {
 	*x = Hello{}
-	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[2]
+	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -308,7 +471,7 @@ func (x *Hello) String() string {
 func (*Hello) ProtoMessage() {}
 
 func (x *Hello) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[2]
+	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -321,7 +484,7 @@ func (x *Hello) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Hello.ProtoReflect.Descriptor instead.
 func (*Hello) Descriptor() ([]byte, []int) {
-	return file_tsigma_notify_v1_notify_proto_rawDescGZIP(), []int{2}
+	return file_tsigma_notify_v1_notify_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Hello) GetPluginId() string {
@@ -352,6 +515,13 @@ func (x *Hello) GetMinSeverity() Severity {
 	return Severity_SEVERITY_UNSPECIFIED
 }
 
+func (x *Hello) GetSettingsSchema() string {
+	if x != nil {
+		return x.SettingsSchema
+	}
+	return ""
+}
+
 // Notification is ONE fully formed, already rendered alert. The host does all
 // rendering, gating and suppression upstream; the plugin only delivers.
 type Notification struct {
@@ -379,7 +549,7 @@ type Notification struct {
 
 func (x *Notification) Reset() {
 	*x = Notification{}
-	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[3]
+	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -391,7 +561,7 @@ func (x *Notification) String() string {
 func (*Notification) ProtoMessage() {}
 
 func (x *Notification) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[3]
+	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -404,7 +574,7 @@ func (x *Notification) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Notification.ProtoReflect.Descriptor instead.
 func (*Notification) Descriptor() ([]byte, []int) {
-	return file_tsigma_notify_v1_notify_proto_rawDescGZIP(), []int{3}
+	return file_tsigma_notify_v1_notify_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Notification) GetId() uint64 {
@@ -471,7 +641,7 @@ type Result struct {
 
 func (x *Result) Reset() {
 	*x = Result{}
-	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[4]
+	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -483,7 +653,7 @@ func (x *Result) String() string {
 func (*Result) ProtoMessage() {}
 
 func (x *Result) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[4]
+	mi := &file_tsigma_notify_v1_notify_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -496,7 +666,7 @@ func (x *Result) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Result.ProtoReflect.Descriptor instead.
 func (*Result) Descriptor() ([]byte, []int) {
-	return file_tsigma_notify_v1_notify_proto_rawDescGZIP(), []int{4}
+	return file_tsigma_notify_v1_notify_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Result) GetId() uint64 {
@@ -524,19 +694,29 @@ var File_tsigma_notify_v1_notify_proto protoreflect.FileDescriptor
 
 const file_tsigma_notify_v1_notify_proto_rawDesc = "" +
 	"\n" +
-	"\x1dtsigma/notify/v1/notify.proto\x12\x10tsigma.notify.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x80\x01\n" +
+	"\x1dtsigma/notify/v1/notify.proto\x12\x10tsigma.notify.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xcd\x01\n" +
 	"\x0eConnectRequest\x12/\n" +
 	"\x05hello\x18\x01 \x01(\v2\x17.tsigma.notify.v1.HelloH\x00R\x05hello\x122\n" +
-	"\x06result\x18\x02 \x01(\v2\x18.tsigma.notify.v1.ResultH\x00R\x06resultB\t\n" +
-	"\apayload\"b\n" +
+	"\x06result\x18\x02 \x01(\v2\x18.tsigma.notify.v1.ResultH\x00R\x06result\x12K\n" +
+	"\x0fsettings_result\x18\x03 \x01(\v2 .tsigma.notify.v1.SettingsResultH\x00R\x0esettingsResultB\t\n" +
+	"\apayload\"\x9c\x01\n" +
 	"\x0fConnectResponse\x12D\n" +
-	"\fnotification\x18\x01 \x01(\v2\x1e.tsigma.notify.v1.NotificationH\x00R\fnotificationB\t\n" +
-	"\apayload\"\x9f\x01\n" +
+	"\fnotification\x18\x01 \x01(\v2\x1e.tsigma.notify.v1.NotificationH\x00R\fnotification\x128\n" +
+	"\bsettings\x18\x02 \x01(\v2\x1a.tsigma.notify.v1.SettingsH\x00R\bsettingsB\t\n" +
+	"\apayload\"W\n" +
+	"\bSettings\x12/\n" +
+	"\x06values\x18\x01 \x01(\v2\x17.google.protobuf.StructR\x06values\x12\x1a\n" +
+	"\brevision\x18\x02 \x01(\x04R\brevision\"R\n" +
+	"\x0eSettingsResult\x12\x1a\n" +
+	"\brevision\x18\x01 \x01(\x04R\brevision\x12\x0e\n" +
+	"\x02ok\x18\x02 \x01(\bR\x02ok\x12\x14\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\"\xc8\x01\n" +
 	"\x05Hello\x12\x1b\n" +
 	"\tplugin_id\x18\x01 \x01(\tR\bpluginId\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x18\n" +
 	"\aversion\x18\x03 \x01(\tR\aversion\x12=\n" +
-	"\fmin_severity\x18\x04 \x01(\x0e2\x1a.tsigma.notify.v1.SeverityR\vminSeverity\"\x97\x02\n" +
+	"\fmin_severity\x18\x04 \x01(\x0e2\x1a.tsigma.notify.v1.SeverityR\vminSeverity\x12'\n" +
+	"\x0fsettings_schema\x18\x05 \x01(\tR\x0esettingsSchema\"\x97\x02\n" +
 	"\fNotification\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x18\n" +
 	"\asubject\x18\x02 \x01(\tR\asubject\x12\x18\n" +
@@ -571,32 +751,37 @@ func file_tsigma_notify_v1_notify_proto_rawDescGZIP() []byte {
 }
 
 var file_tsigma_notify_v1_notify_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_tsigma_notify_v1_notify_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_tsigma_notify_v1_notify_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_tsigma_notify_v1_notify_proto_goTypes = []any{
 	(Severity)(0),                 // 0: tsigma.notify.v1.Severity
 	(*ConnectRequest)(nil),        // 1: tsigma.notify.v1.ConnectRequest
 	(*ConnectResponse)(nil),       // 2: tsigma.notify.v1.ConnectResponse
-	(*Hello)(nil),                 // 3: tsigma.notify.v1.Hello
-	(*Notification)(nil),          // 4: tsigma.notify.v1.Notification
-	(*Result)(nil),                // 5: tsigma.notify.v1.Result
-	(*timestamppb.Timestamp)(nil), // 6: google.protobuf.Timestamp
-	(*structpb.Struct)(nil),       // 7: google.protobuf.Struct
+	(*Settings)(nil),              // 3: tsigma.notify.v1.Settings
+	(*SettingsResult)(nil),        // 4: tsigma.notify.v1.SettingsResult
+	(*Hello)(nil),                 // 5: tsigma.notify.v1.Hello
+	(*Notification)(nil),          // 6: tsigma.notify.v1.Notification
+	(*Result)(nil),                // 7: tsigma.notify.v1.Result
+	(*structpb.Struct)(nil),       // 8: google.protobuf.Struct
+	(*timestamppb.Timestamp)(nil), // 9: google.protobuf.Timestamp
 }
 var file_tsigma_notify_v1_notify_proto_depIdxs = []int32{
-	3, // 0: tsigma.notify.v1.ConnectRequest.hello:type_name -> tsigma.notify.v1.Hello
-	5, // 1: tsigma.notify.v1.ConnectRequest.result:type_name -> tsigma.notify.v1.Result
-	4, // 2: tsigma.notify.v1.ConnectResponse.notification:type_name -> tsigma.notify.v1.Notification
-	0, // 3: tsigma.notify.v1.Hello.min_severity:type_name -> tsigma.notify.v1.Severity
-	0, // 4: tsigma.notify.v1.Notification.severity:type_name -> tsigma.notify.v1.Severity
-	6, // 5: tsigma.notify.v1.Notification.raised_at:type_name -> google.protobuf.Timestamp
-	7, // 6: tsigma.notify.v1.Notification.metadata:type_name -> google.protobuf.Struct
-	1, // 7: tsigma.notify.v1.NotifyHostService.Connect:input_type -> tsigma.notify.v1.ConnectRequest
-	2, // 8: tsigma.notify.v1.NotifyHostService.Connect:output_type -> tsigma.notify.v1.ConnectResponse
-	8, // [8:9] is the sub-list for method output_type
-	7, // [7:8] is the sub-list for method input_type
-	7, // [7:7] is the sub-list for extension type_name
-	7, // [7:7] is the sub-list for extension extendee
-	0, // [0:7] is the sub-list for field type_name
+	5,  // 0: tsigma.notify.v1.ConnectRequest.hello:type_name -> tsigma.notify.v1.Hello
+	7,  // 1: tsigma.notify.v1.ConnectRequest.result:type_name -> tsigma.notify.v1.Result
+	4,  // 2: tsigma.notify.v1.ConnectRequest.settings_result:type_name -> tsigma.notify.v1.SettingsResult
+	6,  // 3: tsigma.notify.v1.ConnectResponse.notification:type_name -> tsigma.notify.v1.Notification
+	3,  // 4: tsigma.notify.v1.ConnectResponse.settings:type_name -> tsigma.notify.v1.Settings
+	8,  // 5: tsigma.notify.v1.Settings.values:type_name -> google.protobuf.Struct
+	0,  // 6: tsigma.notify.v1.Hello.min_severity:type_name -> tsigma.notify.v1.Severity
+	0,  // 7: tsigma.notify.v1.Notification.severity:type_name -> tsigma.notify.v1.Severity
+	9,  // 8: tsigma.notify.v1.Notification.raised_at:type_name -> google.protobuf.Timestamp
+	8,  // 9: tsigma.notify.v1.Notification.metadata:type_name -> google.protobuf.Struct
+	1,  // 10: tsigma.notify.v1.NotifyHostService.Connect:input_type -> tsigma.notify.v1.ConnectRequest
+	2,  // 11: tsigma.notify.v1.NotifyHostService.Connect:output_type -> tsigma.notify.v1.ConnectResponse
+	11, // [11:12] is the sub-list for method output_type
+	10, // [10:11] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_tsigma_notify_v1_notify_proto_init() }
@@ -607,9 +792,11 @@ func file_tsigma_notify_v1_notify_proto_init() {
 	file_tsigma_notify_v1_notify_proto_msgTypes[0].OneofWrappers = []any{
 		(*ConnectRequest_Hello)(nil),
 		(*ConnectRequest_Result)(nil),
+		(*ConnectRequest_SettingsResult)(nil),
 	}
 	file_tsigma_notify_v1_notify_proto_msgTypes[1].OneofWrappers = []any{
 		(*ConnectResponse_Notification)(nil),
+		(*ConnectResponse_Settings)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -617,7 +804,7 @@ func file_tsigma_notify_v1_notify_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_tsigma_notify_v1_notify_proto_rawDesc), len(file_tsigma_notify_v1_notify_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   5,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

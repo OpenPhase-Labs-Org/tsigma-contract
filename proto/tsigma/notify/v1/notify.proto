@@ -84,6 +84,8 @@ message ConnectRequest {
     Hello hello = 1;
     // One per Notification received, after delivering it.
     Result result = 2;
+    // One per Settings received, after applying or refusing it.
+    SettingsResult settings_result = 3;
   }
 }
 
@@ -91,7 +93,31 @@ message ConnectRequest {
 message ConnectResponse {
   oneof payload {
     Notification notification = 1;
+    // The plugin's settings, when its Hello declared a schema.
+    Settings settings = 2;
   }
+}
+
+// Settings is the plugin's operator-managed settings (ADR-0028). The host sends
+// it only to a plugin whose Hello declared a non-empty settings_schema: once
+// right after accepting Hello, with the stored values at their revision (on
+// every connection, so a restarted plugin catches up), and again after each
+// change an operator makes. The first revision, 1, holds the defaults the
+// schema declares. The host stores the values without interpreting them.
+message Settings {
+  google.protobuf.Struct values = 1;
+  // Increases with each change; a resend repeats the same revision.
+  uint64 revision = 2;
+}
+
+// SettingsResult answers one Settings. The plugin alone validates its settings.
+// With ok false it keeps the values it had and error says why, for the
+// operator; error must not repeat a secret value. The host ignores a result for
+// a revision older than the newest it sent.
+message SettingsResult {
+  uint64 revision = 1;
+  bool ok = 2;
+  string error = 3;
 }
 
 // Hello describes the plugin.
@@ -104,6 +130,12 @@ message Hello {
   string version = 3;
   // The lowest severity this plugin is sent. UNSPECIFIED means WARNING.
   Severity min_severity = 4;
+  // A JSON Schema object, as JSON text, declaring the plugin's
+  // operator-managed settings (ADR-0028). Empty: the plugin has none, and the
+  // host never sends Settings. The host stores the schema, seeds revision 1
+  // from its properties' "default" values and renders an admin form from it;
+  // it does not validate values against it.
+  string settings_schema = 5;
 }
 
 // Notification is ONE fully formed, already rendered alert. The host does all
