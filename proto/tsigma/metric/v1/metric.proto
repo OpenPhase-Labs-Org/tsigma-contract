@@ -261,6 +261,59 @@ message Report {
   // here feed the host's default resolution: per-request value, then
   // operator-configured default, then the plugin's own default.
   repeated ParamField params = 7;
+
+  // How a host draws the result, in order (ADR-0030). Empty => the host shows
+  // the result as a table only. A host always offers the table and the export
+  // formats as well, and skips any chart that names a column the result does
+  // not have.
+  repeated Chart charts = 8;
+}
+
+// Chart is one chart a host draws from a report's result rows. Every column
+// it names is a column of the result's ViewModel.
+message Chart {
+  // Optional heading; empty => the report's description.
+  string title = 1;
+  // The default kind of every series.
+  ChartKind kind = 2;
+  // The column on the x axis: a timestamp, number or string column, rows in
+  // the order the report sends them.
+  string x_column = 3;
+  // The plotted columns. At least one.
+  repeated ChartSeries series = 4;
+  // Optional: a column whose distinct values split every series into one per
+  // value (e.g. "signal_id" or "phase"); the host names each with the value.
+  string group_column = 5;
+  // Optional axis titles.
+  string x_label = 6;
+  string y_label = 7;
+  // Title of the second y axis, used only when a series sets second_axis.
+  string y2_label = 8;
+}
+
+// ChartSeries is one plotted column of a Chart.
+message ChartSeries {
+  // A numeric column of the result.
+  string column = 1;
+  // Legend text; empty => the column name.
+  string label = 2;
+  // UNSPECIFIED => the chart's kind, so a chart can mix bars and lines.
+  ChartKind kind = 3;
+  // True plots the series against the second y axis.
+  bool second_axis = 4;
+  // Optional colour hint, "#rrggbb". A host may replace it to keep its own
+  // palette readable; it never carries meaning on its own.
+  string color = 5;
+}
+
+// ChartKind is how a series is drawn.
+enum ChartKind {
+  CHART_KIND_UNSPECIFIED = 0;  // as a Chart: LINE; as a series: the chart's kind
+  CHART_KIND_LINE = 1;
+  CHART_KIND_BAR = 2;
+  CHART_KIND_STACKED_BAR = 3;  // bars of one x stacked on each other
+  CHART_KIND_SCATTER = 4;      // points only, e.g. PCD-style arrivals
+  CHART_KIND_STEP = 5;         // a line that holds each value until the next x
 }
 
 // ReportCategory is a report's cost class, declared in Hello so a host can
@@ -356,7 +409,8 @@ message CancelGenerate {
 // end.
 //
 // The header carries only what a host needs to render a table ({columns,
-// empty, status}); it may be enriched additively later (ADR-0019).
+// empty, status}); it may be enriched additively later (ADR-0019). How the
+// rows are charted is declared once, in Report.charts (ADR-0030).
 message GenerateReply {
   string call_id = 1;
   oneof payload {

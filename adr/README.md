@@ -43,6 +43,7 @@ is edited in place until it is accepted
 | [0027](0027-reports-are-served-by-metric-plugins.md) | Reports are served by metric plugins; there is no report subsystem | Proposed |
 | [0028](0028-plugins-declare-their-settings-and-validate-them.md) | Plugins declare their settings and validate them; the host stores them | Proposed |
 | [0029](0029-the-host-can-ask-a-method-to-collect-a-device-now.md) | The host can ask a polling method to collect one device now | Proposed |
+| [0030](0030-reports-declare-how-their-results-are-charted.md) | Reports declare how their results are charted | Proposed |
 
 ## Adding a record
 

@@ -144,6 +144,65 @@ func (DeviceScope) EnumDescriptor() ([]byte, []int) {
 	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{0}
 }
 
+// ChartKind is how a series is drawn.
+type ChartKind int32
+
+const (
+	ChartKind_CHART_KIND_UNSPECIFIED ChartKind = 0 // as a Chart: LINE; as a series: the chart's kind
+	ChartKind_CHART_KIND_LINE        ChartKind = 1
+	ChartKind_CHART_KIND_BAR         ChartKind = 2
+	ChartKind_CHART_KIND_STACKED_BAR ChartKind = 3 // bars of one x stacked on each other
+	ChartKind_CHART_KIND_SCATTER     ChartKind = 4 // points only, e.g. PCD-style arrivals
+	ChartKind_CHART_KIND_STEP        ChartKind = 5 // a line that holds each value until the next x
+)
+
+// Enum value maps for ChartKind.
+var (
+	ChartKind_name = map[int32]string{
+		0: "CHART_KIND_UNSPECIFIED",
+		1: "CHART_KIND_LINE",
+		2: "CHART_KIND_BAR",
+		3: "CHART_KIND_STACKED_BAR",
+		4: "CHART_KIND_SCATTER",
+		5: "CHART_KIND_STEP",
+	}
+	ChartKind_value = map[string]int32{
+		"CHART_KIND_UNSPECIFIED": 0,
+		"CHART_KIND_LINE":        1,
+		"CHART_KIND_BAR":         2,
+		"CHART_KIND_STACKED_BAR": 3,
+		"CHART_KIND_SCATTER":     4,
+		"CHART_KIND_STEP":        5,
+	}
+)
+
+func (x ChartKind) Enum() *ChartKind {
+	p := new(ChartKind)
+	*p = x
+	return p
+}
+
+func (x ChartKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ChartKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_tsigma_metric_v1_metric_proto_enumTypes[1].Descriptor()
+}
+
+func (ChartKind) Type() protoreflect.EnumType {
+	return &file_tsigma_metric_v1_metric_proto_enumTypes[1]
+}
+
+func (x ChartKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ChartKind.Descriptor instead.
+func (ChartKind) EnumDescriptor() ([]byte, []int) {
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{1}
+}
+
 // ReportCategory is a report's cost class, declared in Hello so a host can
 // route and schedule it without running it first.
 type ReportCategory int32
@@ -182,11 +241,11 @@ func (x ReportCategory) String() string {
 }
 
 func (ReportCategory) Descriptor() protoreflect.EnumDescriptor {
-	return file_tsigma_metric_v1_metric_proto_enumTypes[1].Descriptor()
+	return file_tsigma_metric_v1_metric_proto_enumTypes[2].Descriptor()
 }
 
 func (ReportCategory) Type() protoreflect.EnumType {
-	return &file_tsigma_metric_v1_metric_proto_enumTypes[1]
+	return &file_tsigma_metric_v1_metric_proto_enumTypes[2]
 }
 
 func (x ReportCategory) Number() protoreflect.EnumNumber {
@@ -195,7 +254,7 @@ func (x ReportCategory) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ReportCategory.Descriptor instead.
 func (ReportCategory) EnumDescriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{1}
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{2}
 }
 
 // EstimatedTime is a report's own declaration of how long it expects to run,
@@ -236,11 +295,11 @@ func (x EstimatedTime) String() string {
 }
 
 func (EstimatedTime) Descriptor() protoreflect.EnumDescriptor {
-	return file_tsigma_metric_v1_metric_proto_enumTypes[2].Descriptor()
+	return file_tsigma_metric_v1_metric_proto_enumTypes[3].Descriptor()
 }
 
 func (EstimatedTime) Type() protoreflect.EnumType {
-	return &file_tsigma_metric_v1_metric_proto_enumTypes[2]
+	return &file_tsigma_metric_v1_metric_proto_enumTypes[3]
 }
 
 func (x EstimatedTime) Number() protoreflect.EnumNumber {
@@ -249,7 +308,7 @@ func (x EstimatedTime) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use EstimatedTime.Descriptor instead.
 func (EstimatedTime) EnumDescriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{2}
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{3}
 }
 
 type ParamType int32
@@ -299,11 +358,11 @@ func (x ParamType) String() string {
 }
 
 func (ParamType) Descriptor() protoreflect.EnumDescriptor {
-	return file_tsigma_metric_v1_metric_proto_enumTypes[3].Descriptor()
+	return file_tsigma_metric_v1_metric_proto_enumTypes[4].Descriptor()
 }
 
 func (ParamType) Type() protoreflect.EnumType {
-	return &file_tsigma_metric_v1_metric_proto_enumTypes[3]
+	return &file_tsigma_metric_v1_metric_proto_enumTypes[4]
 }
 
 func (x ParamType) Number() protoreflect.EnumNumber {
@@ -312,7 +371,7 @@ func (x ParamType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ParamType.Descriptor instead.
 func (ParamType) EnumDescriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{3}
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{4}
 }
 
 // ConnectRequest is one message from the plugin on the Connect stream.
@@ -1153,7 +1212,12 @@ type Report struct {
 	// validates required keys against before the call. Tunable defaults declared
 	// here feed the host's default resolution: per-request value, then
 	// operator-configured default, then the plugin's own default.
-	Params        []*ParamField `protobuf:"bytes,7,rep,name=params,proto3" json:"params,omitempty"`
+	Params []*ParamField `protobuf:"bytes,7,rep,name=params,proto3" json:"params,omitempty"`
+	// How a host draws the result, in order (ADR-0030). Empty => the host shows
+	// the result as a table only. A host always offers the table and the export
+	// formats as well, and skips any chart that names a column the result does
+	// not have.
+	Charts        []*Chart `protobuf:"bytes,8,rep,name=charts,proto3" json:"charts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1237,6 +1301,207 @@ func (x *Report) GetParams() []*ParamField {
 	return nil
 }
 
+func (x *Report) GetCharts() []*Chart {
+	if x != nil {
+		return x.Charts
+	}
+	return nil
+}
+
+// Chart is one chart a host draws from a report's result rows. Every column
+// it names is a column of the result's ViewModel.
+type Chart struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Optional heading; empty => the report's description.
+	Title string `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
+	// The default kind of every series.
+	Kind ChartKind `protobuf:"varint,2,opt,name=kind,proto3,enum=tsigma.metric.v1.ChartKind" json:"kind,omitempty"`
+	// The column on the x axis: a timestamp, number or string column, rows in
+	// the order the report sends them.
+	XColumn string `protobuf:"bytes,3,opt,name=x_column,json=xColumn,proto3" json:"x_column,omitempty"`
+	// The plotted columns. At least one.
+	Series []*ChartSeries `protobuf:"bytes,4,rep,name=series,proto3" json:"series,omitempty"`
+	// Optional: a column whose distinct values split every series into one per
+	// value (e.g. "signal_id" or "phase"); the host names each with the value.
+	GroupColumn string `protobuf:"bytes,5,opt,name=group_column,json=groupColumn,proto3" json:"group_column,omitempty"`
+	// Optional axis titles.
+	XLabel string `protobuf:"bytes,6,opt,name=x_label,json=xLabel,proto3" json:"x_label,omitempty"`
+	YLabel string `protobuf:"bytes,7,opt,name=y_label,json=yLabel,proto3" json:"y_label,omitempty"`
+	// Title of the second y axis, used only when a series sets second_axis.
+	Y2Label       string `protobuf:"bytes,8,opt,name=y2_label,json=y2Label,proto3" json:"y2_label,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Chart) Reset() {
+	*x = Chart{}
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Chart) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Chart) ProtoMessage() {}
+
+func (x *Chart) ProtoReflect() protoreflect.Message {
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Chart.ProtoReflect.Descriptor instead.
+func (*Chart) Descriptor() ([]byte, []int) {
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *Chart) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *Chart) GetKind() ChartKind {
+	if x != nil {
+		return x.Kind
+	}
+	return ChartKind_CHART_KIND_UNSPECIFIED
+}
+
+func (x *Chart) GetXColumn() string {
+	if x != nil {
+		return x.XColumn
+	}
+	return ""
+}
+
+func (x *Chart) GetSeries() []*ChartSeries {
+	if x != nil {
+		return x.Series
+	}
+	return nil
+}
+
+func (x *Chart) GetGroupColumn() string {
+	if x != nil {
+		return x.GroupColumn
+	}
+	return ""
+}
+
+func (x *Chart) GetXLabel() string {
+	if x != nil {
+		return x.XLabel
+	}
+	return ""
+}
+
+func (x *Chart) GetYLabel() string {
+	if x != nil {
+		return x.YLabel
+	}
+	return ""
+}
+
+func (x *Chart) GetY2Label() string {
+	if x != nil {
+		return x.Y2Label
+	}
+	return ""
+}
+
+// ChartSeries is one plotted column of a Chart.
+type ChartSeries struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A numeric column of the result.
+	Column string `protobuf:"bytes,1,opt,name=column,proto3" json:"column,omitempty"`
+	// Legend text; empty => the column name.
+	Label string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	// UNSPECIFIED => the chart's kind, so a chart can mix bars and lines.
+	Kind ChartKind `protobuf:"varint,3,opt,name=kind,proto3,enum=tsigma.metric.v1.ChartKind" json:"kind,omitempty"`
+	// True plots the series against the second y axis.
+	SecondAxis bool `protobuf:"varint,4,opt,name=second_axis,json=secondAxis,proto3" json:"second_axis,omitempty"`
+	// Optional colour hint, "#rrggbb". A host may replace it to keep its own
+	// palette readable; it never carries meaning on its own.
+	Color         string `protobuf:"bytes,5,opt,name=color,proto3" json:"color,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ChartSeries) Reset() {
+	*x = ChartSeries{}
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ChartSeries) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ChartSeries) ProtoMessage() {}
+
+func (x *ChartSeries) ProtoReflect() protoreflect.Message {
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ChartSeries.ProtoReflect.Descriptor instead.
+func (*ChartSeries) Descriptor() ([]byte, []int) {
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ChartSeries) GetColumn() string {
+	if x != nil {
+		return x.Column
+	}
+	return ""
+}
+
+func (x *ChartSeries) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *ChartSeries) GetKind() ChartKind {
+	if x != nil {
+		return x.Kind
+	}
+	return ChartKind_CHART_KIND_UNSPECIFIED
+}
+
+func (x *ChartSeries) GetSecondAxis() bool {
+	if x != nil {
+		return x.SecondAxis
+	}
+	return false
+}
+
+func (x *ChartSeries) GetColor() string {
+	if x != nil {
+		return x.Color
+	}
+	return ""
+}
+
 // ParamField describes one report parameter. The plugin owns its typed params
 // representation internally and validates fully on its own side; this is only
 // the host-facing description used to publish the schema and to reject a
@@ -1261,7 +1526,7 @@ type ParamField struct {
 
 func (x *ParamField) Reset() {
 	*x = ParamField{}
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[11]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1273,7 +1538,7 @@ func (x *ParamField) String() string {
 func (*ParamField) ProtoMessage() {}
 
 func (x *ParamField) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[11]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1286,7 +1551,7 @@ func (x *ParamField) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ParamField.ProtoReflect.Descriptor instead.
 func (*ParamField) Descriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{11}
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ParamField) GetName() string {
@@ -1359,7 +1624,7 @@ type GenerateCall struct {
 
 func (x *GenerateCall) Reset() {
 	*x = GenerateCall{}
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[12]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1371,7 +1636,7 @@ func (x *GenerateCall) String() string {
 func (*GenerateCall) ProtoMessage() {}
 
 func (x *GenerateCall) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[12]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1384,7 +1649,7 @@ func (x *GenerateCall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GenerateCall.ProtoReflect.Descriptor instead.
 func (*GenerateCall) Descriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{12}
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *GenerateCall) GetCallId() string {
@@ -1434,7 +1699,7 @@ type GenerateRequest struct {
 
 func (x *GenerateRequest) Reset() {
 	*x = GenerateRequest{}
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[13]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1446,7 +1711,7 @@ func (x *GenerateRequest) String() string {
 func (*GenerateRequest) ProtoMessage() {}
 
 func (x *GenerateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[13]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1459,7 +1724,7 @@ func (x *GenerateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GenerateRequest.ProtoReflect.Descriptor instead.
 func (*GenerateRequest) Descriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{13}
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *GenerateRequest) GetReport() string {
@@ -1494,7 +1759,7 @@ type CancelGenerate struct {
 
 func (x *CancelGenerate) Reset() {
 	*x = CancelGenerate{}
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[14]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1506,7 +1771,7 @@ func (x *CancelGenerate) String() string {
 func (*CancelGenerate) ProtoMessage() {}
 
 func (x *CancelGenerate) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[14]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1519,7 +1784,7 @@ func (x *CancelGenerate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelGenerate.ProtoReflect.Descriptor instead.
 func (*CancelGenerate) Descriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{14}
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *CancelGenerate) GetCallId() string {
@@ -1535,7 +1800,8 @@ func (x *CancelGenerate) GetCallId() string {
 // end.
 //
 // The header carries only what a host needs to render a table ({columns,
-// empty, status}); it may be enriched additively later (ADR-0019).
+// empty, status}); it may be enriched additively later (ADR-0019). How the
+// rows are charted is declared once, in Report.charts (ADR-0030).
 type GenerateReply struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	CallId string                 `protobuf:"bytes,1,opt,name=call_id,json=callId,proto3" json:"call_id,omitempty"`
@@ -1551,7 +1817,7 @@ type GenerateReply struct {
 
 func (x *GenerateReply) Reset() {
 	*x = GenerateReply{}
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[15]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1563,7 +1829,7 @@ func (x *GenerateReply) String() string {
 func (*GenerateReply) ProtoMessage() {}
 
 func (x *GenerateReply) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[15]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1576,7 +1842,7 @@ func (x *GenerateReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GenerateReply.ProtoReflect.Descriptor instead.
 func (*GenerateReply) Descriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{15}
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *GenerateReply) GetCallId() string {
@@ -1660,7 +1926,7 @@ type GenerateEnd struct {
 
 func (x *GenerateEnd) Reset() {
 	*x = GenerateEnd{}
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[16]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1672,7 +1938,7 @@ func (x *GenerateEnd) String() string {
 func (*GenerateEnd) ProtoMessage() {}
 
 func (x *GenerateEnd) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[16]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1685,7 +1951,7 @@ func (x *GenerateEnd) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GenerateEnd.ProtoReflect.Descriptor instead.
 func (*GenerateEnd) Descriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{16}
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *GenerateEnd) GetCode() uint32 {
@@ -1724,7 +1990,7 @@ type ViewModel struct {
 
 func (x *ViewModel) Reset() {
 	*x = ViewModel{}
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[17]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1736,7 +2002,7 @@ func (x *ViewModel) String() string {
 func (*ViewModel) ProtoMessage() {}
 
 func (x *ViewModel) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[17]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1749,7 +2015,7 @@ func (x *ViewModel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ViewModel.ProtoReflect.Descriptor instead.
 func (*ViewModel) Descriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{17}
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ViewModel) GetColumns() []string {
@@ -1783,7 +2049,7 @@ type GetSignalConfigRequest struct {
 
 func (x *GetSignalConfigRequest) Reset() {
 	*x = GetSignalConfigRequest{}
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[18]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1795,7 +2061,7 @@ func (x *GetSignalConfigRequest) String() string {
 func (*GetSignalConfigRequest) ProtoMessage() {}
 
 func (x *GetSignalConfigRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[18]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1808,7 +2074,7 @@ func (x *GetSignalConfigRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSignalConfigRequest.ProtoReflect.Descriptor instead.
 func (*GetSignalConfigRequest) Descriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{18}
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *GetSignalConfigRequest) GetSignalIds() []string {
@@ -1828,7 +2094,7 @@ type GetSignalConfigResponse struct {
 
 func (x *GetSignalConfigResponse) Reset() {
 	*x = GetSignalConfigResponse{}
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[19]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1840,7 +2106,7 @@ func (x *GetSignalConfigResponse) String() string {
 func (*GetSignalConfigResponse) ProtoMessage() {}
 
 func (x *GetSignalConfigResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[19]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1853,7 +2119,7 @@ func (x *GetSignalConfigResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSignalConfigResponse.ProtoReflect.Descriptor instead.
 func (*GetSignalConfigResponse) Descriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{19}
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *GetSignalConfigResponse) GetSignals() []*SignalConfig {
@@ -1881,7 +2147,7 @@ type SignalConfig struct {
 
 func (x *SignalConfig) Reset() {
 	*x = SignalConfig{}
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[20]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1893,7 +2159,7 @@ func (x *SignalConfig) String() string {
 func (*SignalConfig) ProtoMessage() {}
 
 func (x *SignalConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[20]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1906,7 +2172,7 @@ func (x *SignalConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignalConfig.ProtoReflect.Descriptor instead.
 func (*SignalConfig) Descriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{20}
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *SignalConfig) GetSignalId() string {
@@ -1952,7 +2218,7 @@ type SignalVersion struct {
 
 func (x *SignalVersion) Reset() {
 	*x = SignalVersion{}
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[21]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1964,7 +2230,7 @@ func (x *SignalVersion) String() string {
 func (*SignalVersion) ProtoMessage() {}
 
 func (x *SignalVersion) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[21]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1977,7 +2243,7 @@ func (x *SignalVersion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignalVersion.ProtoReflect.Descriptor instead.
 func (*SignalVersion) Descriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{21}
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *SignalVersion) GetId() string {
@@ -2074,7 +2340,7 @@ type Approach struct {
 
 func (x *Approach) Reset() {
 	*x = Approach{}
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[22]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2086,7 +2352,7 @@ func (x *Approach) String() string {
 func (*Approach) ProtoMessage() {}
 
 func (x *Approach) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[22]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2099,7 +2365,7 @@ func (x *Approach) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Approach.ProtoReflect.Descriptor instead.
 func (*Approach) Descriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{22}
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *Approach) GetId() string {
@@ -2221,7 +2487,7 @@ type Detector struct {
 
 func (x *Detector) Reset() {
 	*x = Detector{}
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[23]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2233,7 +2499,7 @@ func (x *Detector) String() string {
 func (*Detector) ProtoMessage() {}
 
 func (x *Detector) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[23]
+	mi := &file_tsigma_metric_v1_metric_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2246,7 +2512,7 @@ func (x *Detector) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Detector.ProtoReflect.Descriptor instead.
 func (*Detector) Descriptor() ([]byte, []int) {
-	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{23}
+	return file_tsigma_metric_v1_metric_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *Detector) GetId() string {
@@ -2412,7 +2678,7 @@ const file_tsigma_metric_v1_metric_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"!\n" +
 	"\x03Ack\x12\x1a\n" +
-	"\bposition\x18\x01 \x01(\tR\bposition\"\xca\x02\n" +
+	"\bposition\x18\x01 \x01(\tR\bposition\"\xfb\x02\n" +
 	"\x06Report\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12<\n" +
@@ -2420,7 +2686,24 @@ const file_tsigma_metric_v1_metric_proto_rawDesc = "" +
 	"\x0eestimated_time\x18\x04 \x01(\x0e2\x1f.tsigma.metric.v1.EstimatedTimeR\restimatedTime\x12'\n" +
 	"\x0fsupports_export\x18\x05 \x01(\bR\x0esupportsExport\x12%\n" +
 	"\x0eexport_formats\x18\x06 \x03(\tR\rexportFormats\x124\n" +
-	"\x06params\x18\a \x03(\v2\x1c.tsigma.metric.v1.ParamFieldR\x06params\"\xf6\x01\n" +
+	"\x06params\x18\a \x03(\v2\x1c.tsigma.metric.v1.ParamFieldR\x06params\x12/\n" +
+	"\x06charts\x18\b \x03(\v2\x17.tsigma.metric.v1.ChartR\x06charts\"\x90\x02\n" +
+	"\x05Chart\x12\x14\n" +
+	"\x05title\x18\x01 \x01(\tR\x05title\x12/\n" +
+	"\x04kind\x18\x02 \x01(\x0e2\x1b.tsigma.metric.v1.ChartKindR\x04kind\x12\x19\n" +
+	"\bx_column\x18\x03 \x01(\tR\axColumn\x125\n" +
+	"\x06series\x18\x04 \x03(\v2\x1d.tsigma.metric.v1.ChartSeriesR\x06series\x12!\n" +
+	"\fgroup_column\x18\x05 \x01(\tR\vgroupColumn\x12\x17\n" +
+	"\ax_label\x18\x06 \x01(\tR\x06xLabel\x12\x17\n" +
+	"\ay_label\x18\a \x01(\tR\x06yLabel\x12\x19\n" +
+	"\by2_label\x18\b \x01(\tR\ay2Label\"\xa3\x01\n" +
+	"\vChartSeries\x12\x16\n" +
+	"\x06column\x18\x01 \x01(\tR\x06column\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12/\n" +
+	"\x04kind\x18\x03 \x01(\x0e2\x1b.tsigma.metric.v1.ChartKindR\x04kind\x12\x1f\n" +
+	"\vsecond_axis\x18\x04 \x01(\bR\n" +
+	"secondAxis\x12\x14\n" +
+	"\x05color\x18\x05 \x01(\tR\x05color\"\xf6\x01\n" +
 	"\n" +
 	"ParamField\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12/\n" +
@@ -2539,7 +2822,14 @@ const file_tsigma_metric_v1_metric_proto_rawDesc = "" +
 	"\vDeviceScope\x12\x1c\n" +
 	"\x18DEVICE_SCOPE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17DEVICE_SCOPE_CONTROLLER\x10\x01\x12\x17\n" +
-	"\x13DEVICE_SCOPE_SENSOR\x10\x02*\x8c\x01\n" +
+	"\x13DEVICE_SCOPE_SENSOR\x10\x02*\x99\x01\n" +
+	"\tChartKind\x12\x1a\n" +
+	"\x16CHART_KIND_UNSPECIFIED\x10\x00\x12\x13\n" +
+	"\x0fCHART_KIND_LINE\x10\x01\x12\x12\n" +
+	"\x0eCHART_KIND_BAR\x10\x02\x12\x1a\n" +
+	"\x16CHART_KIND_STACKED_BAR\x10\x03\x12\x16\n" +
+	"\x12CHART_KIND_SCATTER\x10\x04\x12\x13\n" +
+	"\x0fCHART_KIND_STEP\x10\x05*\x8c\x01\n" +
 	"\x0eReportCategory\x12\x1f\n" +
 	"\x1bREPORT_CATEGORY_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19REPORT_CATEGORY_DASHBOARD\x10\x01\x12\x1c\n" +
@@ -2574,91 +2864,98 @@ func file_tsigma_metric_v1_metric_proto_rawDescGZIP() []byte {
 	return file_tsigma_metric_v1_metric_proto_rawDescData
 }
 
-var file_tsigma_metric_v1_metric_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_tsigma_metric_v1_metric_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
+var file_tsigma_metric_v1_metric_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
+var file_tsigma_metric_v1_metric_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
 var file_tsigma_metric_v1_metric_proto_goTypes = []any{
 	(DeviceScope)(0),                // 0: tsigma.metric.v1.DeviceScope
-	(ReportCategory)(0),             // 1: tsigma.metric.v1.ReportCategory
-	(EstimatedTime)(0),              // 2: tsigma.metric.v1.EstimatedTime
-	(ParamType)(0),                  // 3: tsigma.metric.v1.ParamType
-	(*ConnectRequest)(nil),          // 4: tsigma.metric.v1.ConnectRequest
-	(*ConnectResponse)(nil),         // 5: tsigma.metric.v1.ConnectResponse
-	(*Settings)(nil),                // 6: tsigma.metric.v1.Settings
-	(*SettingsResult)(nil),          // 7: tsigma.metric.v1.SettingsResult
-	(*Hello)(nil),                   // 8: tsigma.metric.v1.Hello
-	(*EventSelector)(nil),           // 9: tsigma.metric.v1.EventSelector
-	(*Health)(nil),                  // 10: tsigma.metric.v1.Health
-	(*Start)(nil),                   // 11: tsigma.metric.v1.Start
-	(*CommittedBatch)(nil),          // 12: tsigma.metric.v1.CommittedBatch
-	(*Ack)(nil),                     // 13: tsigma.metric.v1.Ack
-	(*Report)(nil),                  // 14: tsigma.metric.v1.Report
-	(*ParamField)(nil),              // 15: tsigma.metric.v1.ParamField
-	(*GenerateCall)(nil),            // 16: tsigma.metric.v1.GenerateCall
-	(*GenerateRequest)(nil),         // 17: tsigma.metric.v1.GenerateRequest
-	(*CancelGenerate)(nil),          // 18: tsigma.metric.v1.CancelGenerate
-	(*GenerateReply)(nil),           // 19: tsigma.metric.v1.GenerateReply
-	(*GenerateEnd)(nil),             // 20: tsigma.metric.v1.GenerateEnd
-	(*ViewModel)(nil),               // 21: tsigma.metric.v1.ViewModel
-	(*GetSignalConfigRequest)(nil),  // 22: tsigma.metric.v1.GetSignalConfigRequest
-	(*GetSignalConfigResponse)(nil), // 23: tsigma.metric.v1.GetSignalConfigResponse
-	(*SignalConfig)(nil),            // 24: tsigma.metric.v1.SignalConfig
-	(*SignalVersion)(nil),           // 25: tsigma.metric.v1.SignalVersion
-	(*Approach)(nil),                // 26: tsigma.metric.v1.Approach
-	(*Detector)(nil),                // 27: tsigma.metric.v1.Detector
-	nil,                             // 28: tsigma.metric.v1.CommittedBatch.SignalTimezonesEntry
-	nil,                             // 29: tsigma.metric.v1.CommittedBatch.SignalConfigRevisionsEntry
-	nil,                             // 30: tsigma.metric.v1.GenerateCall.SignalTimezonesEntry
-	nil,                             // 31: tsigma.metric.v1.GenerateCall.SignalConfigRevisionsEntry
-	(*structpb.Struct)(nil),         // 32: google.protobuf.Struct
-	(*timestamppb.Timestamp)(nil),   // 33: google.protobuf.Timestamp
-	(*structpb.Value)(nil),          // 34: google.protobuf.Value
+	(ChartKind)(0),                  // 1: tsigma.metric.v1.ChartKind
+	(ReportCategory)(0),             // 2: tsigma.metric.v1.ReportCategory
+	(EstimatedTime)(0),              // 3: tsigma.metric.v1.EstimatedTime
+	(ParamType)(0),                  // 4: tsigma.metric.v1.ParamType
+	(*ConnectRequest)(nil),          // 5: tsigma.metric.v1.ConnectRequest
+	(*ConnectResponse)(nil),         // 6: tsigma.metric.v1.ConnectResponse
+	(*Settings)(nil),                // 7: tsigma.metric.v1.Settings
+	(*SettingsResult)(nil),          // 8: tsigma.metric.v1.SettingsResult
+	(*Hello)(nil),                   // 9: tsigma.metric.v1.Hello
+	(*EventSelector)(nil),           // 10: tsigma.metric.v1.EventSelector
+	(*Health)(nil),                  // 11: tsigma.metric.v1.Health
+	(*Start)(nil),                   // 12: tsigma.metric.v1.Start
+	(*CommittedBatch)(nil),          // 13: tsigma.metric.v1.CommittedBatch
+	(*Ack)(nil),                     // 14: tsigma.metric.v1.Ack
+	(*Report)(nil),                  // 15: tsigma.metric.v1.Report
+	(*Chart)(nil),                   // 16: tsigma.metric.v1.Chart
+	(*ChartSeries)(nil),             // 17: tsigma.metric.v1.ChartSeries
+	(*ParamField)(nil),              // 18: tsigma.metric.v1.ParamField
+	(*GenerateCall)(nil),            // 19: tsigma.metric.v1.GenerateCall
+	(*GenerateRequest)(nil),         // 20: tsigma.metric.v1.GenerateRequest
+	(*CancelGenerate)(nil),          // 21: tsigma.metric.v1.CancelGenerate
+	(*GenerateReply)(nil),           // 22: tsigma.metric.v1.GenerateReply
+	(*GenerateEnd)(nil),             // 23: tsigma.metric.v1.GenerateEnd
+	(*ViewModel)(nil),               // 24: tsigma.metric.v1.ViewModel
+	(*GetSignalConfigRequest)(nil),  // 25: tsigma.metric.v1.GetSignalConfigRequest
+	(*GetSignalConfigResponse)(nil), // 26: tsigma.metric.v1.GetSignalConfigResponse
+	(*SignalConfig)(nil),            // 27: tsigma.metric.v1.SignalConfig
+	(*SignalVersion)(nil),           // 28: tsigma.metric.v1.SignalVersion
+	(*Approach)(nil),                // 29: tsigma.metric.v1.Approach
+	(*Detector)(nil),                // 30: tsigma.metric.v1.Detector
+	nil,                             // 31: tsigma.metric.v1.CommittedBatch.SignalTimezonesEntry
+	nil,                             // 32: tsigma.metric.v1.CommittedBatch.SignalConfigRevisionsEntry
+	nil,                             // 33: tsigma.metric.v1.GenerateCall.SignalTimezonesEntry
+	nil,                             // 34: tsigma.metric.v1.GenerateCall.SignalConfigRevisionsEntry
+	(*structpb.Struct)(nil),         // 35: google.protobuf.Struct
+	(*timestamppb.Timestamp)(nil),   // 36: google.protobuf.Timestamp
+	(*structpb.Value)(nil),          // 37: google.protobuf.Value
 }
 var file_tsigma_metric_v1_metric_proto_depIdxs = []int32{
-	8,  // 0: tsigma.metric.v1.ConnectRequest.hello:type_name -> tsigma.metric.v1.Hello
-	13, // 1: tsigma.metric.v1.ConnectRequest.ack:type_name -> tsigma.metric.v1.Ack
-	19, // 2: tsigma.metric.v1.ConnectRequest.generate_reply:type_name -> tsigma.metric.v1.GenerateReply
-	10, // 3: tsigma.metric.v1.ConnectRequest.health:type_name -> tsigma.metric.v1.Health
-	7,  // 4: tsigma.metric.v1.ConnectRequest.settings_result:type_name -> tsigma.metric.v1.SettingsResult
-	11, // 5: tsigma.metric.v1.ConnectResponse.start:type_name -> tsigma.metric.v1.Start
-	12, // 6: tsigma.metric.v1.ConnectResponse.batch:type_name -> tsigma.metric.v1.CommittedBatch
-	16, // 7: tsigma.metric.v1.ConnectResponse.generate_call:type_name -> tsigma.metric.v1.GenerateCall
-	18, // 8: tsigma.metric.v1.ConnectResponse.cancel_generate:type_name -> tsigma.metric.v1.CancelGenerate
-	6,  // 9: tsigma.metric.v1.ConnectResponse.settings:type_name -> tsigma.metric.v1.Settings
-	32, // 10: tsigma.metric.v1.Settings.values:type_name -> google.protobuf.Struct
+	9,  // 0: tsigma.metric.v1.ConnectRequest.hello:type_name -> tsigma.metric.v1.Hello
+	14, // 1: tsigma.metric.v1.ConnectRequest.ack:type_name -> tsigma.metric.v1.Ack
+	22, // 2: tsigma.metric.v1.ConnectRequest.generate_reply:type_name -> tsigma.metric.v1.GenerateReply
+	11, // 3: tsigma.metric.v1.ConnectRequest.health:type_name -> tsigma.metric.v1.Health
+	8,  // 4: tsigma.metric.v1.ConnectRequest.settings_result:type_name -> tsigma.metric.v1.SettingsResult
+	12, // 5: tsigma.metric.v1.ConnectResponse.start:type_name -> tsigma.metric.v1.Start
+	13, // 6: tsigma.metric.v1.ConnectResponse.batch:type_name -> tsigma.metric.v1.CommittedBatch
+	19, // 7: tsigma.metric.v1.ConnectResponse.generate_call:type_name -> tsigma.metric.v1.GenerateCall
+	21, // 8: tsigma.metric.v1.ConnectResponse.cancel_generate:type_name -> tsigma.metric.v1.CancelGenerate
+	7,  // 9: tsigma.metric.v1.ConnectResponse.settings:type_name -> tsigma.metric.v1.Settings
+	35, // 10: tsigma.metric.v1.Settings.values:type_name -> google.protobuf.Struct
 	0,  // 11: tsigma.metric.v1.Hello.scopes:type_name -> tsigma.metric.v1.DeviceScope
-	9,  // 12: tsigma.metric.v1.Hello.events:type_name -> tsigma.metric.v1.EventSelector
-	14, // 13: tsigma.metric.v1.Hello.reports:type_name -> tsigma.metric.v1.Report
-	33, // 14: tsigma.metric.v1.CommittedBatch.committed_at:type_name -> google.protobuf.Timestamp
-	28, // 15: tsigma.metric.v1.CommittedBatch.signal_timezones:type_name -> tsigma.metric.v1.CommittedBatch.SignalTimezonesEntry
-	29, // 16: tsigma.metric.v1.CommittedBatch.signal_config_revisions:type_name -> tsigma.metric.v1.CommittedBatch.SignalConfigRevisionsEntry
+	10, // 12: tsigma.metric.v1.Hello.events:type_name -> tsigma.metric.v1.EventSelector
+	15, // 13: tsigma.metric.v1.Hello.reports:type_name -> tsigma.metric.v1.Report
+	36, // 14: tsigma.metric.v1.CommittedBatch.committed_at:type_name -> google.protobuf.Timestamp
+	31, // 15: tsigma.metric.v1.CommittedBatch.signal_timezones:type_name -> tsigma.metric.v1.CommittedBatch.SignalTimezonesEntry
+	32, // 16: tsigma.metric.v1.CommittedBatch.signal_config_revisions:type_name -> tsigma.metric.v1.CommittedBatch.SignalConfigRevisionsEntry
 	0,  // 17: tsigma.metric.v1.CommittedBatch.scope:type_name -> tsigma.metric.v1.DeviceScope
-	1,  // 18: tsigma.metric.v1.Report.category:type_name -> tsigma.metric.v1.ReportCategory
-	2,  // 19: tsigma.metric.v1.Report.estimated_time:type_name -> tsigma.metric.v1.EstimatedTime
-	15, // 20: tsigma.metric.v1.Report.params:type_name -> tsigma.metric.v1.ParamField
-	3,  // 21: tsigma.metric.v1.ParamField.type:type_name -> tsigma.metric.v1.ParamType
-	34, // 22: tsigma.metric.v1.ParamField.default:type_name -> google.protobuf.Value
-	17, // 23: tsigma.metric.v1.GenerateCall.request:type_name -> tsigma.metric.v1.GenerateRequest
-	30, // 24: tsigma.metric.v1.GenerateCall.signal_timezones:type_name -> tsigma.metric.v1.GenerateCall.SignalTimezonesEntry
-	31, // 25: tsigma.metric.v1.GenerateCall.signal_config_revisions:type_name -> tsigma.metric.v1.GenerateCall.SignalConfigRevisionsEntry
-	32, // 26: tsigma.metric.v1.GenerateRequest.params:type_name -> google.protobuf.Struct
-	21, // 27: tsigma.metric.v1.GenerateReply.view_model:type_name -> tsigma.metric.v1.ViewModel
-	20, // 28: tsigma.metric.v1.GenerateReply.end:type_name -> tsigma.metric.v1.GenerateEnd
-	24, // 29: tsigma.metric.v1.GetSignalConfigResponse.signals:type_name -> tsigma.metric.v1.SignalConfig
-	25, // 30: tsigma.metric.v1.SignalConfig.versions:type_name -> tsigma.metric.v1.SignalVersion
-	33, // 31: tsigma.metric.v1.SignalVersion.effective_from:type_name -> google.protobuf.Timestamp
-	26, // 32: tsigma.metric.v1.SignalVersion.approaches:type_name -> tsigma.metric.v1.Approach
-	27, // 33: tsigma.metric.v1.Approach.detectors:type_name -> tsigma.metric.v1.Detector
-	33, // 34: tsigma.metric.v1.Detector.date_added:type_name -> google.protobuf.Timestamp
-	33, // 35: tsigma.metric.v1.Detector.date_disabled:type_name -> google.protobuf.Timestamp
-	4,  // 36: tsigma.metric.v1.MetricHostService.Connect:input_type -> tsigma.metric.v1.ConnectRequest
-	22, // 37: tsigma.metric.v1.MetricHostService.GetSignalConfig:input_type -> tsigma.metric.v1.GetSignalConfigRequest
-	5,  // 38: tsigma.metric.v1.MetricHostService.Connect:output_type -> tsigma.metric.v1.ConnectResponse
-	23, // 39: tsigma.metric.v1.MetricHostService.GetSignalConfig:output_type -> tsigma.metric.v1.GetSignalConfigResponse
-	38, // [38:40] is the sub-list for method output_type
-	36, // [36:38] is the sub-list for method input_type
-	36, // [36:36] is the sub-list for extension type_name
-	36, // [36:36] is the sub-list for extension extendee
-	0,  // [0:36] is the sub-list for field type_name
+	2,  // 18: tsigma.metric.v1.Report.category:type_name -> tsigma.metric.v1.ReportCategory
+	3,  // 19: tsigma.metric.v1.Report.estimated_time:type_name -> tsigma.metric.v1.EstimatedTime
+	18, // 20: tsigma.metric.v1.Report.params:type_name -> tsigma.metric.v1.ParamField
+	16, // 21: tsigma.metric.v1.Report.charts:type_name -> tsigma.metric.v1.Chart
+	1,  // 22: tsigma.metric.v1.Chart.kind:type_name -> tsigma.metric.v1.ChartKind
+	17, // 23: tsigma.metric.v1.Chart.series:type_name -> tsigma.metric.v1.ChartSeries
+	1,  // 24: tsigma.metric.v1.ChartSeries.kind:type_name -> tsigma.metric.v1.ChartKind
+	4,  // 25: tsigma.metric.v1.ParamField.type:type_name -> tsigma.metric.v1.ParamType
+	37, // 26: tsigma.metric.v1.ParamField.default:type_name -> google.protobuf.Value
+	20, // 27: tsigma.metric.v1.GenerateCall.request:type_name -> tsigma.metric.v1.GenerateRequest
+	33, // 28: tsigma.metric.v1.GenerateCall.signal_timezones:type_name -> tsigma.metric.v1.GenerateCall.SignalTimezonesEntry
+	34, // 29: tsigma.metric.v1.GenerateCall.signal_config_revisions:type_name -> tsigma.metric.v1.GenerateCall.SignalConfigRevisionsEntry
+	35, // 30: tsigma.metric.v1.GenerateRequest.params:type_name -> google.protobuf.Struct
+	24, // 31: tsigma.metric.v1.GenerateReply.view_model:type_name -> tsigma.metric.v1.ViewModel
+	23, // 32: tsigma.metric.v1.GenerateReply.end:type_name -> tsigma.metric.v1.GenerateEnd
+	27, // 33: tsigma.metric.v1.GetSignalConfigResponse.signals:type_name -> tsigma.metric.v1.SignalConfig
+	28, // 34: tsigma.metric.v1.SignalConfig.versions:type_name -> tsigma.metric.v1.SignalVersion
+	36, // 35: tsigma.metric.v1.SignalVersion.effective_from:type_name -> google.protobuf.Timestamp
+	29, // 36: tsigma.metric.v1.SignalVersion.approaches:type_name -> tsigma.metric.v1.Approach
+	30, // 37: tsigma.metric.v1.Approach.detectors:type_name -> tsigma.metric.v1.Detector
+	36, // 38: tsigma.metric.v1.Detector.date_added:type_name -> google.protobuf.Timestamp
+	36, // 39: tsigma.metric.v1.Detector.date_disabled:type_name -> google.protobuf.Timestamp
+	5,  // 40: tsigma.metric.v1.MetricHostService.Connect:input_type -> tsigma.metric.v1.ConnectRequest
+	25, // 41: tsigma.metric.v1.MetricHostService.GetSignalConfig:input_type -> tsigma.metric.v1.GetSignalConfigRequest
+	6,  // 42: tsigma.metric.v1.MetricHostService.Connect:output_type -> tsigma.metric.v1.ConnectResponse
+	26, // 43: tsigma.metric.v1.MetricHostService.GetSignalConfig:output_type -> tsigma.metric.v1.GetSignalConfigResponse
+	42, // [42:44] is the sub-list for method output_type
+	40, // [40:42] is the sub-list for method input_type
+	40, // [40:40] is the sub-list for extension type_name
+	40, // [40:40] is the sub-list for extension extendee
+	0,  // [0:40] is the sub-list for field type_name
 }
 
 func init() { file_tsigma_metric_v1_metric_proto_init() }
@@ -2680,21 +2977,21 @@ func file_tsigma_metric_v1_metric_proto_init() {
 		(*ConnectResponse_CancelGenerate)(nil),
 		(*ConnectResponse_Settings)(nil),
 	}
-	file_tsigma_metric_v1_metric_proto_msgTypes[15].OneofWrappers = []any{
+	file_tsigma_metric_v1_metric_proto_msgTypes[17].OneofWrappers = []any{
 		(*GenerateReply_ViewModel)(nil),
 		(*GenerateReply_RowsArrowIpc)(nil),
 		(*GenerateReply_End)(nil),
 	}
-	file_tsigma_metric_v1_metric_proto_msgTypes[21].OneofWrappers = []any{}
-	file_tsigma_metric_v1_metric_proto_msgTypes[22].OneofWrappers = []any{}
 	file_tsigma_metric_v1_metric_proto_msgTypes[23].OneofWrappers = []any{}
+	file_tsigma_metric_v1_metric_proto_msgTypes[24].OneofWrappers = []any{}
+	file_tsigma_metric_v1_metric_proto_msgTypes[25].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_tsigma_metric_v1_metric_proto_rawDesc), len(file_tsigma_metric_v1_metric_proto_rawDesc)),
-			NumEnums:      4,
-			NumMessages:   28,
+			NumEnums:      5,
+			NumMessages:   30,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

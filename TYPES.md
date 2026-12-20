@@ -109,6 +109,9 @@ optionally accompanied by an **Arrow** payload for bulk row data. Never a
 host-native table object on the wire. Each host renders the view-model with its
 own UI layer.
 
+How the rows are charted is declared once per report, in `Report.charts`
+(ADR-0030), never in the result. A report with no charts is shown as a table.
+
 ## Presence and nullability
 
 How a host represents these in its own types is its business; what the contract
